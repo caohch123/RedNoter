@@ -1,19 +1,13 @@
 import { LeafShadow } from "@/components/ui/LeafShadow";
 import { StarMark } from "@/components/ui/Logo";
-
-/** 信的正文：团队可以按自己的口吻改，保持真诚、不夸大就好 */
-const PARAGRAPHS = [
-  "你好呀，",
-  "我们也常常对着空白的编辑框发呆：想写的很多，第一句却怎么也写不出来。",
-  "所以做了摘星。找选题、存素材、写初稿这些琐事交给它，你只管说你想说的话。",
-  "从今晚这一篇开始吧，我们陪你一起写。",
-]
+import type { LetterContent } from "@/lib/site/types";
 
 /**
  * 写给创作者的一封信：手写字、信纸横线、窗边树影、一枚小邮票和落款。
  * 页面里最「像人」的一屏，放在作品展示之后、常见问题之前。
+ * 正文和落款在后台「一封信」里改，保持真诚、不夸大就好。
  */
-export function Letter() {
+export function Letter({ letter }: { letter: LetterContent }) {
   return (
     <section className="scroll-mt-16 overflow-hidden" id="letter">
       <div className="mx-auto max-w-[1240px] px-6 py-24 lg:py-32">
@@ -49,15 +43,15 @@ export function Letter() {
 
             {/* 正文用霞鹜文楷，像一封手写的信 */}
             <div className="relative space-y-6 font-hand text-[18px] leading-[2.05] text-ink-700 sm:text-[19px]">
-              {PARAGRAPHS.map((text) => (
-                <p key={text}>{text}</p>
+              {letter.paragraphs.map((text, i) => (
+                <p key={i}>{text}</p>
               ))}
             </div>
 
             <div className="relative mt-10 flex items-end justify-end gap-3">
               <div className="text-right">
-                <p className="font-hand text-[22px] text-ink-900">摘星小组</p>
-                <p className="mt-1 font-hand text-sm text-ink-400">写于 2026 年冬</p>
+                <p className="font-hand text-[22px] text-ink-900">{letter.signature}</p>
+                {letter.dateline && <p className="mt-1 font-hand text-sm text-ink-400">{letter.dateline}</p>}
               </div>
               <StarMark className="mb-2 rotate-12 text-brand-400" size={18} />
             </div>

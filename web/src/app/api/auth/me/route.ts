@@ -1,14 +1,9 @@
-import { cookies } from "next/headers";
 import { NextResponse } from "next/server";
-import { SESSION_COOKIE } from "@/lib/api/types";
-import { errorResponse } from "@/lib/mock/http";
-import { findUserById, readSessionToken } from "@/lib/mock/store";
+import { currentUser, errorResponse } from "@/lib/mock/http";
 
-// MOCK：GET /api/auth/me
+// MOCK：GET /api/auth/me（账号被停用或删除后同样返回 401）
 export async function GET() {
-  const token = (await cookies()).get(SESSION_COOKIE)?.value;
-  const userId = readSessionToken(token);
-  const user = userId ? await findUserById(userId) : null;
+  const user = await currentUser();
   if (!user) {
     return errorResponse(401, "UNAUTHORIZED", "登录已失效，请重新登录");
   }

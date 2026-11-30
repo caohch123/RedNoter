@@ -1,18 +1,27 @@
 "use client";
 
-import { useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { Heart, X } from "lucide-react";
+import { Avatar } from "@/components/ui/Avatar";
 import { FadeImage as Image } from "@/components/ui/FadeImage";
 import { StarMark } from "@/components/ui/Logo";
 import { btnPrimary, btnSecondary } from "@/components/ui/styles";
-import { HERO_POSTS, SHOWCASE_NOTES, type Post } from "@/lib/marketing/showcase";
+import type { Post } from "@/lib/marketing/showcase";
 import { TitleIdeas } from "./TitleIdeas";
 
-/** 照片墙用到的全部笔记（首屏卡片 + 作品展示），按列错开分配 */
-const WALL_POSTS: Post[] = [...HERO_POSTS, ...SHOWCASE_NOTES];
 const COLUMN_COUNT = 7;
-const COLUMNS = Array.from({ length: COLUMN_COUNT }, (_, c) => WALL_POSTS.filter((_, i) => i % COLUMN_COUNT === c));
+/** 每列至少几张，照片少的时候循环补齐，墙面不会出现空洞 */
+const MIN_PER_COLUMN = 4;
+
+/** 按顺序把笔记轮流分到七列里：第 1、8、15… 篇在第一列 */
+function buildColumns(posts: Post[]): Post[][] {
+  if (!posts.length) return [];
+  const columns: Post[][] = Array.from({ length: COLUMN_COUNT }, () => []);
+  const total = Math.max(posts.length, COLUMN_COUNT * MIN_PER_COLUMN);
+  for (let i = 0; i < total; i++) columns[i % COLUMN_COUNT].push(posts[i % posts.length]);
+  return columns;
+}
 /** 每列滚完一轮的秒数，彼此错开，看起来不机械 */
 const DURATIONS = [64, 78, 56, 70, 60, 82, 68];
 /** 卡片比例交替，形成瀑布流的错落感 */
@@ -24,11 +33,13 @@ const RATIOS = ["aspect-[3/4]", "aspect-[4/5]", "aspect-[3/4]", "aspect-[1/1]"];
  * - 中间一圈柔光让标题清楚，四周照片铺满屏幕，手机上也一样；
  * - 点任意一张照片「摘下这颗星」，弹窗给出同主题的几种标题写法；
  * - 开启「减少动态效果」时照片墙不滚动。
+ * 照片在后台「首屏照片墙」里维护。
  */
-export function HeroWall({ children }: { children: ReactNode }) {
+export function HeroWall({ posts, children }: { posts: Post[]; children: ReactNode }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const clearTimer = useRef<number | undefined>(undefined);
   const [picked, setPicked] = useState<Post | null>(null);
+  const columns = useMemo(() => buildColumns(posts), [posts]);
 
   function pick(post: Post) {
     window.clearTimeout(clearTimer.current);
@@ -41,7 +52,7 @@ export function HeroWall({ children }: { children: ReactNode }) {
       {/* 照片墙：外层负责入场淡入，内层负责倾斜 */}
       <div aria-hidden="true" className="hero-wall-in pointer-events-none absolute inset-0 -z-20 flex items-center justify-center [perspective:1600px]">
         <div className="flex gap-3 [transform:rotateX(18deg)_rotateZ(-12deg)_scale(1.3)] sm:gap-5">
-          {COLUMNS.map((column, c) => (
+          {columns.map((column, c) => (
             <div
               key={c}
               className={`wall-col flex w-[118px] shrink-0 flex-col sm:w-[172px] lg:w-[196px] ${c % 2 ? "wall-col-down" : ""}`}
@@ -50,6 +61,7 @@ export function HeroWall({ children }: { children: ReactNode }) {
               {/* 内容排两遍，平移 -50% 后无缝衔接；用下边距而不是 gap，周期才严丝合缝 */}
               {[...column, ...column].map((post, i) => (
                 <button
+                  // 照片少时同一篇会在一列里出现多次，key 带上位置
                   key={`${post.id}-${i}`}
                   className="group pointer-events-auto mb-3 block cursor-pointer sm:mb-5"
                   onClick={() => pick(post)}
@@ -125,9 +137,7 @@ function PickedStar({ post, onClose }: { post: Post; onClose: () => void }) {
         </div>
         <h3 className="mt-4 font-serif text-2xl font-medium leading-snug ink-print">{post.title}</h3>
         <p className="mt-2 flex items-center gap-1.5 text-xs text-ink-400">
-          <span className="relative h-4 w-4 overflow-hidden rounded-full">
-            <Image alt="" className="object-cover" fill sizes="32px" src={post.avatar} />
-          </span>
+          <Avatar name={post.author} size={16} src={post.avatar} />
           {post.author}
           <Heart className="ml-2" size={12} />
           {post.likes}

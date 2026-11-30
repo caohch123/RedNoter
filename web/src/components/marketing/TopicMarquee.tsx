@@ -1,14 +1,14 @@
 import type { CSSProperties } from "react";
 import { StarMark } from "@/components/ui/Logo";
+import type { TopicItem } from "@/lib/site/types";
 
-const ROW_A = [
-  "通勤穿搭", "一人食", "租房改造", "早八妆容", "城市漫游", "读书笔记", "露营装备", "健身打卡",
-  "换季护肤", "宠物日常",
-];
-const ROW_B = [
-  "手帐拼贴", "咖啡探店", "考研日常", "周末烘焙", "平价好物", "旅行攻略", "桌面改造", "带饭便当",
-  "小个子穿搭", "阳台花园",
-];
+/** 话题太少时一行铺不满，重复几遍再滚动 */
+function fill(items: string[], min = 8) {
+  if (!items.length) return items;
+  const out = [...items];
+  while (out.length < min) out.push(...items);
+  return out;
+}
 
 function Row({
   items,
@@ -46,14 +46,19 @@ function Row({
 
 /**
  * 首屏下方的话题带：像杂志版面上的一行字，一行衬线、一行手写，反向缓慢流动。
- * 鼠标悬停时暂停。
+ * 鼠标悬停时暂停。话题在后台「热门话题」里维护：前一半在第一行，后一半在第二行。
  */
-export function TopicMarquee() {
+export function TopicMarquee({ topics }: { topics: TopicItem[] }) {
+  if (!topics.length) return null;
+  const labels = topics.map((t) => t.label);
+  const half = Math.ceil(labels.length / 2);
+  const rowA = fill(labels.slice(0, half));
+  const rowB = fill(labels.slice(half));
   return (
     <section aria-label="热门话题" className="marquee-host border-y border-ink-900/10 py-10">
       <div className="space-y-4 [mask-image:linear-gradient(to_right,transparent,black_14%,black_86%,transparent)]">
-        <Row className="font-serif text-[26px] text-ink-700" duration="70s" items={ROW_A} />
-        <Row className="font-hand text-xl text-ink-400" duration="80s" items={ROW_B} reverse />
+        <Row className="font-serif text-[26px] text-ink-700" duration="70s" items={rowA} />
+        {rowB.length > 0 && <Row className="font-hand text-xl text-ink-400" duration="80s" items={rowB} reverse />}
       </div>
       <p className="mt-6 text-center text-xs tracking-[0.2em] text-ink-400">这些话题，摘星都能帮你写</p>
     </section>

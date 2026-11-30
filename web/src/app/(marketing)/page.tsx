@@ -9,20 +9,25 @@ import { TitleLab } from "@/components/marketing/TitleLab";
 import { TopicMarquee } from "@/components/marketing/TopicMarquee";
 import { TryDemo } from "@/components/marketing/TryDemo";
 import { ScrollReveal } from "@/components/ui/ScrollReveal";
+import { getSiteContent } from "@/lib/site/content";
 
-/** 官网首页：只负责介绍产品和引导登录，核心功能都在 /workspace 里 */
-export default function HomePage() {
+/**
+ * 官网首页：只负责介绍产品和引导登录，核心功能都在 /workspace 里。
+ * 照片墙、话题、作品、信和问答来自后台（/admin），保存后立即刷新。
+ */
+export default async function HomePage() {
+  const content = await getSiteContent();
   return (
     <div className="grain flex min-h-screen flex-col bg-paper">
       <SiteHeader />
       <main className="flex-1">
-        <Hero />
-        <TopicMarquee />
+        <Hero posts={content.wall} />
+        <TopicMarquee topics={content.topics} />
         <NoteJourney />
         <TryDemo />
-        <Showcase />
-        <Letter />
-        <Faq />
+        {content.showcase.length > 0 && <Showcase notes={content.showcase} />}
+        <Letter letter={content.letter} />
+        <Faq items={content.faqs} />
         <TitleLab />
       </main>
       <SiteFooter />
