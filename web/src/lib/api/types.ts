@@ -50,6 +50,15 @@ export type ApiErrorCode =
   | "PAYLOAD_TOO_LARGE" // 413 上传的文件太大
   | "UNSUPPORTED_MEDIA" // 415 上传的文件格式不支持
   | "NETWORK_ERROR" // 前端自用：请求没发出去
+  | "REVISION_CONFLICT"
+  | "REQUEST_ID_CONFLICT"
+  | "MEDIA_PREPARATION_IN_PROGRESS"
+  | "MEDIA_BRIEF_STALE"
+  | "GENERATION_UNAVAILABLE"
+  | "ACCOUNT_UNAVAILABLE"
+  | "ORIGIN_DENIED"
+  | "FILE_TOO_LARGE"
+  | "SERVICE_UNAVAILABLE"
   | "UNKNOWN";
 
 /** 会话 cookie 名：登录成功后由服务端以 httpOnly 方式写入 */
