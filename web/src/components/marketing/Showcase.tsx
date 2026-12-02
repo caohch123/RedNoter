@@ -1,15 +1,15 @@
 "use client";
 
 import { useRef, useState, type PointerEvent } from "react";
+import { Avatar } from "@/components/ui/Avatar";
 import { FadeImage as Image } from "@/components/ui/FadeImage";
 import Link from "next/link";
 import { Bookmark, Heart, MessageCircle, X } from "lucide-react";
 import { btnPrimary } from "@/components/ui/styles";
-import { SHOWCASE_NOTES, type ShowcaseNote } from "@/lib/marketing/showcase";
+import type { ShowcaseNote } from "@/lib/marketing/showcase";
 import { TitleIdeas } from "./TitleIdeas";
 
 const ALL = "全部";
-const FILTERS = [ALL, ...Array.from(new Set(SHOWCASE_NOTES.map((n) => n.category)))];
 
 const RATIO: Record<ShowcaseNote["ratio"], string> = {
   "3/4": "aspect-[3/4]",
@@ -38,23 +38,22 @@ function tiltLeave(e: PointerEvent<HTMLDivElement>) {
   e.currentTarget.style.setProperty("--ry", "0deg");
 }
 
-function Avatar({ src, size }: { src: string; size: number }) {
-  return (
-    <span className="relative shrink-0 overflow-hidden rounded-full" style={{ width: size, height: size }}>
-      <Image alt="" className="object-cover" fill sizes={`${size * 2}px`} src={src} />
-    </span>
-  );
-}
 
-/** 作品展示：小红书式的瀑布流，可按类目筛选，点开看完整笔记 */
-export function Showcase() {
+/**
+ * 作品展示：小红书式的瀑布流，可按类目筛选，点开看完整笔记。
+ * 作品在后台「作品展示」里维护，筛选按钮按作品的类目自动生成。
+ */
+export function Showcase({ notes: all }: { notes: ShowcaseNote[] }) {
   const [filter, setFilter] = useState(ALL);
   const [open, setOpen] = useState<ShowcaseNote | null>(null);
   const dialogRef = useRef<HTMLDialogElement>(null);
   const clearTimer = useRef<number | undefined>(undefined);
 
-  const notes = filter === ALL ? SHOWCASE_NOTES : SHOWCASE_NOTES.filter((n) => n.category === filter);
-  const hasSamples = SHOWCASE_NOTES.some((n) => n.sample);
+  const filters = [ALL, ...new Set(all.map((n) => n.category))];
+  // 后台删掉了当前筛选的类目时，退回「全部」
+  const active = filters.includes(filter) ? filter : ALL;
+  const notes = active === ALL ? all : all.filter((n) => n.category === active);
+  const hasSamples = all.some((n) => n.sample);
 
   function show(note: ShowcaseNote) {
     window.clearTimeout(clearTimer.current);
@@ -77,12 +76,12 @@ export function Showcase() {
         </div>
 
         <div aria-label="按类目筛选" className="-mx-3.5 flex flex-wrap gap-x-1 gap-y-2 lg:mx-0 lg:justify-end" data-reveal role="group">
-          {FILTERS.map((name) => (
+          {filters.map((name) => (
             <button
               key={name}
-              aria-pressed={filter === name}
+              aria-pressed={active === name}
               className={`relative px-3.5 py-2 text-[15px] transition ${
-                filter === name ? "text-ink-900" : "text-ink-400 hover:text-ink-700"
+                active === name ? "text-ink-900" : "text-ink-400 hover:text-ink-700"
               }`}
               onClick={() => setFilter(name)}
               type="button"
@@ -90,7 +89,7 @@ export function Showcase() {
               {name}
               <span
                 className={`absolute inset-x-3.5 -bottom-0.5 h-px bg-ink-900 transition-transform duration-300 ${
-                  filter === name ? "scale-x-100" : "scale-x-0"
+                  active === name ? "scale-x-100" : "scale-x-0"
                 }`}
               />
             </button>
@@ -98,7 +97,7 @@ export function Showcase() {
         </div>
         </div>
 
-        <ul key={filter} className="mt-12 columns-2 gap-5 md:columns-3 lg:columns-4">
+        <ul key={active} className="mt-12 columns-2 gap-5 md:columns-3 lg:columns-4">
           {notes.map((note, i) => (
             // 切换筛选时卡片依次浮现
             <li key={note.id} className="mb-6 animate-fade-in break-inside-avoid" style={{ animationDelay: `${i * 45}ms` }}>
@@ -132,7 +131,7 @@ export function Showcase() {
                 </div>
                 <p className="mt-2.5 line-clamp-2 text-sm font-medium leading-snug text-ink-900">{note.title}</p>
                 <div className="mt-2 flex items-center gap-1.5 text-xs text-ink-400">
-                  <Avatar size={18} src={note.avatar} />
+                  <Avatar name={note.author} size={18} src={note.avatar} />
                   <span className="truncate">{note.author}</span>
                   <Heart className="ml-auto shrink-0" size={13} />
                   <span>{note.likes}</span>
@@ -169,7 +168,7 @@ export function Showcase() {
             </div>
             <div className="flex min-h-0 flex-col">
               <div className="flex items-center gap-2.5 border-b border-ink-900/5 px-5 py-3.5">
-                <Avatar size={32} src={open.avatar} />
+                <Avatar name={open.author} size={32} src={open.avatar} />
                 <span className="text-sm text-ink-900">{open.author}</span>
                 <span className="ml-2 rounded-full border border-brand-500 px-3 py-0.5 text-xs text-brand-600">关注</span>
                 <button

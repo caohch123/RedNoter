@@ -1,42 +1,22 @@
 /**
- * 官网上展示的「示例笔记」：首屏照片墙和「作品展示」瀑布流都从这里取。
+ * 官网「示例笔记」的初始内容：首屏照片墙和「作品展示」瀑布流的默认数据。
+ * 上线后这些内容在后台（/admin）里维护，这里只是后台还没保存过时的默认值，见 src/lib/site/defaults.ts。
  *
  * 图片来自 Unsplash 免费图库（可商用、无需署名），作者清单见 web/public/showcase/CREDITS.md。
  * 标题、正文、昵称和点赞数都是团队编写的示例，页面上会标明「示例作品」。
  *
- * 以后想换成真实作品：
- *   1. 先拿到作者授权（图片和文字都有著作权，不要直接抓取或搬运别人的小红书笔记）；
- *   2. 图片放到 web/public/showcase/，改对应条目的 image；
- *   3. author 换成作者同意公开的昵称，sample 改成 false。
+ * 以后想换成真实作品：先拿到作者授权（图片和文字都有著作权，不要直接抓取或搬运别人的小红书笔记），
+ * 再在后台上传图片、填写作者同意公开的昵称，并取消勾选「示例作品」。
  */
+
+import type { ShowcaseNote, WallPost } from "@/lib/site/types";
+
+export type { ShowcaseNote, WallPost as Post } from "@/lib/site/types";
 
 const img = (name: string) => `/showcase/${name}.jpg`;
 
-export type Post = {
-  id: string;
-  image: string;
-  title: string;
-  /** 主题词，用来生成「换个写法」 */
-  topic: string;
-  author: string;
-  /** 头像图片 */
-  avatar: string;
-  likes: string;
-};
-
-export type ShowcaseNote = Post & {
-  category: string;
-  body: string;
-  tags: string[];
-  mode: "原创" | "仿写";
-  /** 瀑布流里的封面比例 */
-  ratio: "3/4" | "4/5" | "1/1";
-  /** true 表示团队编写的示例，不是真实用户发布的内容 */
-  sample: boolean;
-};
-
 /** 首屏照片墙额外用到的 16 篇（照片墙 = 这些 + 作品展示里的 12 篇） */
-export const HERO_POSTS: Post[] = [
+export const HERO_POSTS: WallPost[] = [
   { id: "o1", image: img("outfit-camera"), title: "新入手的胶片机，第一卷拍了这些", topic: "胶片机", author: "是阿柚呀", avatar: img("portrait-golden-hair"), likes: "1.2w" },
   { id: "o2", image: img("travel-blue-lagoon"), title: "冰岛蓝湖，泡着温泉看雪", topic: "冰岛蓝湖", author: "一只山野人", avatar: img("travel-skate-sunset"), likes: "8,406" },
   { id: "o3", image: img("food-pour-over"), title: "手冲咖啡入门，三件套就够", topic: "手冲咖啡", author: "咖啡续命中", avatar: img("food-latte"), likes: "3,951" },

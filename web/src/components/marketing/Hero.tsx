@@ -2,15 +2,16 @@ import Link from "next/link";
 import { ArrowRight } from "lucide-react";
 import { StarMark } from "@/components/ui/Logo";
 import { btnPrimary, btnSecondary } from "@/components/ui/styles";
+import type { WallPost } from "@/lib/site/types";
 import { HeroWall } from "./HeroWall";
 
 /** 依次出现的动画延迟（秒） */
 const at = (s: number) => ({ animationDelay: `${s}s` });
 
-/** 首屏：画面交给照片墙，文字只留一句标题、一句话和两个按钮 */
-export function Hero() {
+/** 首屏：画面交给照片墙，文字只留一句标题、一句话和两个按钮。照片墙在后台维护 */
+export function Hero({ posts }: { posts: WallPost[] }) {
   return (
-    <HeroWall>
+    <HeroWall posts={posts}>
       <div className="flex flex-col items-center text-center">
         {/* 标题：墨色渐变 + 纸面高光 + 一层很淡的投影；每隔一会儿有一道暖光扫过 */}
         <h1 className="font-serif text-[42px] font-medium leading-[1.2] tracking-[0.01em] [filter:drop-shadow(0_1px_0_rgba(255,255,255,0.9))_drop-shadow(0_18px_28px_rgba(60,42,24,0.12))] sm:text-[60px] lg:text-[76px]">
