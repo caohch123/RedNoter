@@ -1,9 +1,11 @@
-import { HERO_POSTS, SHOWCASE_NOTES } from "@/lib/marketing/showcase";
+// 用相对路径而不是 @/：后台项目（admin/）也会引用这个文件
+import { HERO_POSTS, SHOWCASE_NOTES } from "../marketing/showcase";
 import type { ShowcaseNote, SiteContent, WallPost } from "./types";
 
 /**
  * 官网内容的默认值：后台还没保存过某个板块时，首页就用这里的内容。
  * 后台保存后以保存的内容为准；在后台把某个板块恢复默认，就是把它改回这里的值。
+ * 官网（web/）和后台（admin/）共用这个文件，这里不要引入任何 npm 包。
  */
 
 const toWallPost = ({ id, image, title, topic, author, avatar, likes }: ShowcaseNote): WallPost => ({
@@ -26,6 +28,8 @@ export const DEFAULT_SITE_CONTENT: SiteContent = {
   // 照片墙默认是 16 篇首屏笔记加上作品展示里的 12 篇，正好铺满七列
   wall: [...HERO_POSTS, ...SHOWCASE_NOTES.map(toWallPost)],
   showcase: SHOWCASE_NOTES,
+  // 产品截图要在后台上传；还没有截图时官网不显示「工作台一览」
+  products: [],
   topics: TOPICS.map((label, i) => ({ id: `t${i + 1}`, label })),
   faqs: [
     {

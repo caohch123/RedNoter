@@ -1,0 +1,155 @@
+@import "tailwindcss";
+
+/*
+ * 摘星后台：沿用官网的配色和字体（web/src/app/globals.css），只保留后台用得到的部分。
+ * 改官网主题时这里也同步改一下。
+ */
+@theme {
+  --color-brand-50: #fff1f3;
+  --color-brand-100: #ffe2e7;
+  --color-brand-200: #ffc7d1;
+  --color-brand-300: #ff9bac;
+  --color-brand-400: #ff6b85;
+  --color-brand-500: #f44464;
+  --color-brand-600: #dc2749;
+  --color-brand-700: #b91c3f;
+
+  --color-paper: #faf9f5;
+  --color-sand-100: #f0eee6;
+  --color-sand-200: #e8e6dc;
+  --color-sand-300: #d6d3c7;
+  --color-ink-900: #141413;
+  --color-ink-700: #3d3d3a;
+  --color-ink-500: #5e5d59;
+  --color-ink-400: #87867f;
+
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --font-serif: "Newsreader Variable", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong",
+    "Microsoft YaHei", serif;
+  --font-hand: "LXGW WenKai Lite", "Kaiti SC", "STKaiti", "KaiTi", serif;
+
+  --shadow-card: 0 1px 1px rgba(60, 42, 24, 0.05), -2px 3px 8px rgba(60, 42, 24, 0.05),
+    -8px 16px 34px -14px rgba(60, 42, 24, 0.25);
+  --shadow-float: 0 1px 2px rgba(60, 42, 24, 0.07), -4px 10px 22px -6px rgba(60, 42, 24, 0.14),
+    -14px 34px 64px -24px rgba(60, 42, 24, 0.38);
+
+  --default-transition-duration: 220ms;
+  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+
+  --animate-fade-in: fadeIn 0.35s ease-out both;
+
+  @keyframes fadeIn {
+    from {
+      opacity: 0;
+      transform: translateY(8px);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+}
+
+html {
+  color-scheme: light;
+  scrollbar-gutter: stable;
+}
+
+/* 弹窗打开时锁住背后的页面 */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+
+/* 弹窗的打开 / 关闭过渡：淡入并轻微上浮 */
+dialog {
+  opacity: 0;
+  transform: translateY(10px) scale(0.98);
+  transition:
+    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
+    overlay 0.28s allow-discrete,
+    display 0.28s allow-discrete;
+}
+dialog[open] {
+  opacity: 1;
+  transform: none;
+}
+@starting-style {
+  dialog[open] {
+    opacity: 0;
+    transform: translateY(14px) scale(0.97);
+  }
+}
+dialog::backdrop {
+  background-color: rgb(20 20 19 / 0);
+  backdrop-filter: blur(0);
+  transition:
+    background-color 0.28s ease-out,
+    backdrop-filter 0.28s ease-out,
+    overlay 0.28s allow-discrete,
+    display 0.28s allow-discrete;
+}
+dialog[open]::backdrop {
+  background-color: rgb(20 20 19 / 0.45);
+  backdrop-filter: blur(4px);
+}
+@starting-style {
+  dialog[open]::backdrop {
+    background-color: rgb(20 20 19 / 0);
+    backdrop-filter: blur(0);
+  }
+}
+
+body {
+  background-color: var(--color-paper);
+  color: var(--color-ink-900);
+  text-rendering: optimizeLegibility;
+  font-kerning: normal;
+}
+
+@layer base {
+  h1,
+  h2,
+  h3 {
+    font-feature-settings: "palt" 1, "kern" 1;
+    text-wrap: balance;
+  }
+  p {
+    text-wrap: pretty;
+  }
+}
+
+/* Edge 会给密码框自带一个「显示密码」按钮，和我们自己的重复了，隐藏掉 */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
+
+::selection {
+  background: var(--color-brand-100);
+  color: var(--color-ink-900);
+}
+
+/* 纸面颗粒感 */
+@utility grain {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .08 0 0 0 0 .08 0 0 0 0 .07 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.09'/%3E%3C/svg%3E");
+  background-size: 220px 220px;
+}
+
+@utility no-scrollbar {
+  scrollbar-width: none;
+  &::-webkit-scrollbar {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}

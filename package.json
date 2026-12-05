@@ -13,6 +13,7 @@
     "dev:pi": "tsx server/pi-runner.ts",
     "dev:collector": "node tools/xhs-collector.mjs",
     "dev:web": "npm --prefix web run dev",
+    "dev:admin": "npm --prefix admin run dev",
     "typecheck": "tsc --noEmit && npm --prefix web run typecheck",
     "test:integration": "node --env-file-if-exists=.env tests/creation.mjs",
     "test:pi": "node --import tsx --test tests/pi-events.test.ts tests/pi-workspace.test.ts tests/pi-ui.test.ts tests/card-renderer.test.ts",

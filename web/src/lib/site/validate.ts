@@ -3,6 +3,7 @@ import {
   SITE_SECTIONS,
   type FaqItem,
   type LetterContent,
+  type ProductShot,
   type ShowcaseNote,
   type SiteContent,
   type SiteSection,
@@ -11,8 +12,9 @@ import {
 } from "./types";
 
 /**
- * 官网内容的校验规则：后台表单、mock 接口和首页读取共用一份。
+ * 官网内容的校验规则：后台表单、后台接口和首页读取共用一份。
  * 后端实现接口时也按这里的长度和格式限制校验。
+ * 官网（web/）和后台（admin/）共用这个文件，这里不要引入任何 npm 包。
  */
 
 export type Check<T> = { ok: true; value: T } | { ok: false; message: string };
@@ -24,6 +26,7 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 export const LIMITS = {
   wall: 60,
   showcase: 60,
+  products: 8,
   topics: 40,
   faqs: 20,
   paragraphs: 8,
@@ -111,6 +114,13 @@ const showcaseNote = (v: Fields): ShowcaseNote => ({
   sample: v.sample === true,
 });
 
+const product = (v: Fields): ProductShot => ({
+  id: id(v.id),
+  title: text(v.title, "标题", 12),
+  description: text(v.description, "介绍", 120),
+  image: image(v.image, "截图"),
+});
+
 const topic = (v: Fields): TopicItem => ({ id: id(v.id), label: text(v.label, "话题", 12) });
 
 const faq = (v: Fields): FaqItem => ({
@@ -135,6 +145,7 @@ function letter(value: unknown): LetterContent {
 const VALIDATORS: { [S in SiteSection]: (value: unknown) => SiteContent[S] } = {
   wall: (v) => list(v, "照片墙", LIMITS.wall, wallPost),
   showcase: (v) => list(v, "作品展示", LIMITS.showcase, showcaseNote),
+  products: (v) => list(v, "产品展示", LIMITS.products, product),
   topics: (v) => list(v, "热门话题", LIMITS.topics, topic),
   faqs: (v) => list(v, "常见问题", LIMITS.faqs, faq),
   letter,
@@ -165,6 +176,7 @@ export function normalizeSiteContent(raw: unknown): SiteContent {
   return {
     wall: pick("wall"),
     showcase: pick("showcase"),
+    products: pick("products"),
     topics: pick("topics"),
     faqs: pick("faqs"),
     letter: pick("letter"),

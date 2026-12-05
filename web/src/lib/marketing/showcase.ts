@@ -9,9 +9,10 @@
  * 再在后台上传图片、填写作者同意公开的昵称，并取消勾选「示例作品」。
  */
 
-import type { ShowcaseNote, WallPost } from "@/lib/site/types";
+// 用相对路径而不是 @/：后台项目（admin/）也会引用这个文件
+import type { ShowcaseNote, WallPost } from "../site/types";
 
-export type { ShowcaseNote, WallPost as Post } from "@/lib/site/types";
+export type { ShowcaseNote, WallPost as Post } from "../site/types";
 
 const img = (name: string) => `/showcase/${name}.jpg`;
 

@@ -1,8 +1,7 @@
 "use client";
 
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { LogOut, Settings, ShieldCheck } from "lucide-react";
+import { LogOut, Settings } from "lucide-react";
 import { authApi } from "@/lib/api/auth";
 import { useCurrentUser } from "./CurrentUser";
 import { useUserPreferences } from "./UserPreferencesContext";
@@ -40,15 +39,6 @@ export function UserMenu() {
         </button>
       ) : (
         <span aria-hidden="true" className="h-8 w-24 animate-pulse rounded-full bg-slate-100" />
-      )}
-      {user?.role === "admin" && (
-        <Link
-          className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
-          href="/admin"
-        >
-          <ShieldCheck size={14} />
-          后台管理
-        </Link>
       )}
       <button
         className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
