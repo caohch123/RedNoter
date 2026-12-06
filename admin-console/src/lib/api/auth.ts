@@ -1,7 +1,7 @@
 import { request } from "./client";
 import type { AuthResponse, Credentials } from "./types";
 
-/** 登录态沿用原项目的账号体系，后端是同一个会话 cookie */
+/** 后台自己的账号体系：账号在本地用户库，会话是后台自己签发的 cookie */
 export const authApi = {
   login: (body: Credentials) => request<AuthResponse>("/auth/login", { method: "POST", body }),
   me: () => request<AuthResponse>("/auth/me"),

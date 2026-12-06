@@ -57,7 +57,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
       })
       .catch((failure: unknown) => {
         if (cancelled) return;
-        if (failure instanceof ApiError && failure.status === 401) {
+        if (failure instanceof ApiError && (failure.status === 401 || failure.status === 403)) {
           const next = encodeURIComponent(window.location.pathname + window.location.search);
           router.replace(`/admin/login?next=${next}`);
         } else {

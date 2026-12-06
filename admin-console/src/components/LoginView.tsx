@@ -16,7 +16,7 @@ function nextPath() {
   return next;
 }
 
-/** 运营后台登录：账号沿用原项目，登录后检查是不是管理员 */
+/** 运营后台登录：账号来自后台本地用户库（首次运行自动创建初始管理员 admin） */
 export function LoginView() {
   const router = useRouter();
   const id = useId();
@@ -142,7 +142,7 @@ export function LoginView() {
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-ink-400">
-          密码由原项目（3000）校验；谁有后台权限看 admin-console/.env 的 ADMIN_USERNAMES，改完需要重启 3004 服务。
+          第一次运行会自动创建初始管理员 admin（密码取 .env 的 ADMIN_INITIAL_PASSWORD）；之后在「管理员管理」里增删。账号存在 admin-console/.data/users.json。
         </p>
       </div>
     </div>

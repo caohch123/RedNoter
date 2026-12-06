@@ -19,6 +19,8 @@ export type UserStatus = "active" | "disabled";
 
 /** 用户列表里的一行 */
 export type AdminUser = User & {
+  /** 后台本地用户库里的备注名，可为空 */
+  displayName: string | null;
   status: UserStatus;
   lastLoginAt: string | null; // ISO 8601，从没登录过为 null
 };
