@@ -32,7 +32,8 @@ export function LoginView() {
     authApi
       .me()
       .then((res) => {
-        if (!cancelled && res.user.role === "admin") router.replace(nextPath());
+        // 接口只把管理员当已登录，能拿到 user 就说明是管理员
+        if (!cancelled && res.user) router.replace(nextPath());
       })
       .catch(() => undefined);
     return () => {
@@ -49,14 +50,8 @@ export function LoginView() {
     setPending(true);
     setError("");
     try {
-      const { user } = await authApi.login({ username: username.trim(), password });
-      if (user.role !== "admin") {
-        // 普通账号不留会话，免得误以为登录成功
-        await authApi.logout().catch(() => undefined);
-        setError("这个账号没有后台权限，请使用管理员账号登录");
-        setPending(false);
-        return;
-      }
+      // 管理员名单由后台接口校验，这里只管跳转
+      await authApi.login({ username: username.trim(), password });
       router.replace(nextPath());
     } catch (failure) {
       setError(failure instanceof ApiError ? failure.message : "登录失败，请稍后再试");
@@ -147,7 +142,7 @@ export function LoginView() {
         </form>
 
         <p className="mt-6 text-center text-xs leading-5 text-ink-400">
-          账号沿用原项目 web/.env.local 里的 MOCK_ADMIN_USERNAME 和 MOCK_ADMIN_PASSWORD；改完配置需要重启 3000 服务。
+          密码由原项目（3000）校验；谁有后台权限看 admin-console/.env 的 ADMIN_USERNAMES，改完需要重启 3004 服务。
         </p>
       </div>
     </div>

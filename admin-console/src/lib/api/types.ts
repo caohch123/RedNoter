@@ -4,14 +4,14 @@
  * 模型配置来自创作服务（docs/openapi.json 的 /v1/creation/admin/models）。
  */
 
-/** user 是普通用户；admin 可以进入后台 */
+/** 原项目的用户接口不带角色字段，后台的管理员判定见 src/lib/admin-access.ts */
 export type UserRole = "user" | "admin";
 
 export type User = {
   id: string;
   username: string;
   createdAt: string; // ISO 8601
-  role: UserRole;
+  role?: UserRole;
 };
 
 /** disabled 的账号不能登录，已登录的会话也会失效 */
