@@ -93,24 +93,36 @@ export function PostDetail({ post, actions, onClose, initialImageIndex = 0 }: {
             </ul>
           )}
           <p className="mt-6 text-sm text-brand-600">点赞：{post.likes}</p>
-          <div className="flex flex-wrap items-center gap-2">{actions}</div>
+          {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
         </div>
       </div>
     </dialog>
   );
 }
 
-export function PostCard({ post, actions, badge }: { post: Post; actions: ReactNode; badge?: string }) {
+export function PostCard({ post, actions, badge, selection }: {
+  post: Post;
+  actions: ReactNode;
+  badge?: string;
+  selection?: { checked: boolean; onChange: (checked: boolean) => void };
+}) {
   const [open, setOpen] = useState(false);
   const firstImage = post.images?.[0];
   return (
-    <article className="min-w-0 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm transition hover:border-brand-200">
+    <article className={`relative min-w-0 overflow-hidden rounded-2xl border border-brand-200 bg-brand-50 shadow-sm transition hover:border-brand-300 ${selection?.checked ? "ring-2 ring-brand-500" : ""}`}>
+      {selection && (
+        <label className="absolute right-3 top-3 z-10 flex size-10 cursor-pointer items-center justify-center rounded-xl border border-brand-200 bg-white shadow-sm">
+          <input type="checkbox" checked={selection.checked} aria-label={`选择帖子：${post.title}`}
+            onChange={event => selection.onChange(event.target.checked)}
+            className="size-5 cursor-pointer accent-brand-600" />
+        </label>
+      )}
       <button type="button" onClick={() => setOpen(true)} aria-label={"查看帖子详情：" + post.title}
         className="block w-full text-left focus-visible:outline-2 focus-visible:outline-brand-400">
         <div className="relative aspect-[3/4] overflow-hidden bg-slate-100">
           {firstImage
             ? <PostImage key={firstImage} src={firstImage} alt={post.title} cover />
-            : <div className="flex h-full items-center justify-center bg-gradient-to-br from-brand-50 to-slate-100 p-6"><span className="line-clamp-6 text-xl font-semibold leading-relaxed text-slate-800">{post.title}</span></div>}
+            : <div className="flex h-full items-center justify-center bg-gradient-to-br from-brand-100 to-brand-50 p-6"><span className="line-clamp-6 text-xl font-semibold leading-relaxed text-slate-800">{post.title}</span></div>}
           {badge && <span className="absolute left-3 top-3 rounded-full bg-black/60 px-2 py-1 text-xs text-white">{badge}</span>}
           {(post.images?.length ?? 0) > 1 && <span className="absolute bottom-3 right-3 rounded-full bg-black/60 px-2 py-1 text-xs text-white">{post.images!.length} 张图片</span>}
         </div>
@@ -121,7 +133,7 @@ export function PostCard({ post, actions, badge }: { post: Post; actions: ReactN
           </div>
         </div>
       </button>
-      <div className="flex flex-wrap items-center gap-2 px-4 pb-4">{actions}</div>
+      {actions && <div className="flex flex-wrap items-center gap-2 px-4 pb-4">{actions}</div>}
       {open && <PostDetail post={post} actions={actions} onClose={() => setOpen(false)} />}
     </article>
   );

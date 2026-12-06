@@ -62,3 +62,11 @@ export function saveImportedPosts(posts: Post[]) {
   setPendingImages([...getPendingImages(), ...unused]);
   localStorage.setItem(KEY, JSON.stringify(retained));
 }
+
+export function removeImportedPosts(postIds: ReadonlySet<string>): Post[] {
+  const current = readImportedPosts();
+  const remaining = current.filter((post) => !postIds.has(post.id));
+  if (remaining.length === current.length) return current;
+  saveImportedPosts(remaining);
+  return remaining;
+}

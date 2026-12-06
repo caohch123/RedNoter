@@ -1,30 +1,26 @@
 @import "tailwindcss";
 
-/*
- * 摘星 · 简约白色主题
- * 官网参考 claude.com 的版式：暖白底、近黑色文字和按钮、细描边、大留白，只用一个点缀色。
- * brand-*、shadow-soft、grid-bg 等取值和静态原型完全一致，原型页面可以直接搬进工作区。
- */
+/* 摘星的共享主题：浅紫底色、深紫主色和高对比度文字。 */
 @theme {
-  /* 主色：与原型一致的小红书粉红，只做点缀 */
-  --color-brand-50: #fff1f3;
-  --color-brand-100: #ffe2e7;
-  --color-brand-200: #ffc7d1;
-  --color-brand-300: #ff9bac;
-  --color-brand-400: #ff6b85;
-  --color-brand-500: #f44464;
-  --color-brand-600: #dc2749;
-  --color-brand-700: #b91c3f;
+  /* 品牌紫色，从浅底色到强调色 */
+  --color-brand-50: #f8f4fc;
+  --color-brand-100: #f0e6fa;
+  --color-brand-200: #e5d3f3;
+  --color-brand-300: #d4b7eb;
+  --color-brand-400: #ba8edc;
+  --color-brand-500: #8e50b4;
+  --color-brand-600: #77409e;
+  --color-brand-700: #62317f;
 
-  /* 官网的暖色中性色 */
-  --color-paper: #faf9f5;
-  --color-sand-100: #f0eee6;
-  --color-sand-200: #e8e6dc;
-  --color-sand-300: #d6d3c7;
-  --color-ink-900: #141413;
-  --color-ink-700: #3d3d3a;
-  --color-ink-500: #5e5d59;
-  --color-ink-400: #87867f;
+  /* 官网使用带浅紫底色的中性色 */
+  --color-paper: #faf7fc;
+  --color-sand-100: #f3ecf8;
+  --color-sand-200: #ede2f3;
+  --color-sand-300: #e2d1ec;
+  --color-ink-900: #21182c;
+  --color-ink-700: #463752;
+  --color-ink-500: #5f506b;
+  --color-ink-400: #70637b;
 
   --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
@@ -39,21 +35,19 @@
   --font-hand: "LXGW WenKai Lite", "Kaiti SC", "STKaiti", "KaiTi", serif;
 
   /*
-   * 分层阴影：一层贴边的细影 + 一层柔和的远影。
-   * 全站只有一个光源——右上方窗户照进来的暖光，所以影子都略微偏向左下、带一点暖褐色，
-   * 和首屏的树影方向一致。
+   * 分层阴影：细描边式近影叠加偏向左下的浅紫远影。
    */
-  --shadow-card: 0 1px 1px rgba(60, 42, 24, 0.05), -2px 3px 8px rgba(60, 42, 24, 0.05),
-    -8px 16px 34px -14px rgba(60, 42, 24, 0.25);
-  --shadow-float: 0 1px 2px rgba(60, 42, 24, 0.07), -4px 10px 22px -6px rgba(60, 42, 24, 0.14),
-    -14px 34px 64px -24px rgba(60, 42, 24, 0.38);
+  --shadow-card: 0 1px 1px rgba(65, 39, 86, 0.05), -2px 3px 8px rgba(65, 39, 86, 0.05),
+    -8px 16px 34px -14px rgba(65, 39, 86, 0.25);
+  --shadow-float: 0 1px 2px rgba(65, 39, 86, 0.07), -4px 10px 22px -6px rgba(65, 39, 86, 0.14),
+    -14px 34px 64px -24px rgba(65, 39, 86, 0.38);
 
   /* 全站统一的过渡节奏：稍长一点、收尾更柔和 */
   --default-transition-duration: 220ms;
   --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --shadow-soft: -6px 18px 40px -24px rgba(60, 42, 24, 0.3);
-  --shadow-lift: 0 24px 60px -30px rgba(244, 68, 100, 0.35);
+  --shadow-soft: -6px 18px 40px -24px rgba(65, 39, 86, 0.3);
+  --shadow-lift: 0 24px 60px -30px rgba(142, 80, 180, 0.35);
 
   --animate-fade-in: fadeIn 0.35s ease-out both;
 
@@ -105,7 +99,7 @@ dialog[open] {
   }
 }
 dialog::backdrop {
-  background-color: rgb(20 20 19 / 0);
+  background-color: rgb(33 24 44 / 0);
   backdrop-filter: blur(0);
   transition:
     background-color 0.28s ease-out,
@@ -114,12 +108,12 @@ dialog::backdrop {
     display 0.28s allow-discrete;
 }
 dialog[open]::backdrop {
-  background-color: rgb(20 20 19 / 0.45);
+  background-color: rgb(33 24 44 / 0.45);
   backdrop-filter: blur(4px);
 }
 @starting-style {
   dialog[open]::backdrop {
-    background-color: rgb(20 20 19 / 0);
+    background-color: rgb(33 24 44 / 0);
     backdrop-filter: blur(0);
   }
 }
@@ -127,6 +121,7 @@ dialog[open]::backdrop {
 body {
   background-color: var(--color-paper);
   color: var(--color-ink-900);
+  accent-color: var(--color-brand-600);
   text-rendering: optimizeLegibility;
   font-kerning: normal;
 }
@@ -220,12 +215,12 @@ input::-ms-clear {
       linear-gradient(
         105deg,
         transparent 40%,
-        rgba(176, 120, 56, 0.9) 47%,
-        rgba(214, 160, 90, 0.95) 50%,
-        rgba(176, 120, 56, 0.9) 53%,
+        rgba(150, 100, 180, 0.9) 47%,
+        rgba(196, 149, 224, 0.95) 50%,
+        rgba(150, 100, 180, 0.9) 53%,
         transparent 60%
       ),
-      linear-gradient(180deg, #141413 25%, #4a4843 100%);
+      linear-gradient(180deg, var(--color-ink-900) 25%, var(--color-ink-700) 100%);
     background-size:
       300% 100%,
       100% 100%;
@@ -280,12 +275,12 @@ input::-ms-clear {
       linear-gradient(
         105deg,
         transparent 38%,
-        rgba(168, 112, 50, 0.85) 46%,
-        rgba(212, 158, 88, 0.95) 50%,
-        rgba(168, 112, 50, 0.85) 54%,
+        rgba(145, 94, 177, 0.85) 46%,
+        rgba(194, 144, 224, 0.95) 50%,
+        rgba(145, 94, 177, 0.85) 54%,
         transparent 62%
       ),
-      linear-gradient(180deg, #141413 30%, #4a4843 100%);
+      linear-gradient(180deg, var(--color-ink-900) 30%, var(--color-ink-700) 100%);
     background-size:
       260% 100%,
       100% 100%;
@@ -303,13 +298,13 @@ input::-ms-clear {
     box-decoration-break: clone;
   }
 
-  /* 「摘下的星」：深玫瑰色的墨，外面一圈很淡的光 */
+  /* 「摘下的星」使用深紫墨色和浅紫光晕。 */
   .ink-star {
-    background-image: linear-gradient(180deg, #3a1e26 10%, #b4304d 100%);
+    background-image: linear-gradient(180deg, var(--color-ink-900) 10%, var(--color-brand-600) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
-    filter: drop-shadow(0 0 22px rgba(244, 68, 100, 0.28));
+    filter: drop-shadow(0 0 22px rgba(142, 80, 180, 0.28));
     padding-block: 0.14em;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;

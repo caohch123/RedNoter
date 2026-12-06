@@ -291,7 +291,8 @@ class CDPBrowserManager:
         Get browser WebSocket connection URL
         """
         try:
-            async with httpx.AsyncClient() as client:
+            # CDP belongs to the local browser; system proxies must not handle this request.
+            async with httpx.AsyncClient(trust_env=False) as client:
                 response = await client.get(
                     f"http://localhost:{debug_port}/json/version", timeout=10
                 )

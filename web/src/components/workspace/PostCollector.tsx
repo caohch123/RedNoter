@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import type { Post } from "@/lib/collections";
 import type { CrawlJob, CrawlMode } from "@/lib/crawl-types";
 import { mergeImportedPosts, parseImportedPosts, readImportedPosts, saveImportedPosts } from "@/lib/imported-posts";
-import { cleanupPendingImages } from "@/lib/media-cleanup";
 
 const ACTIVE_KEY = "rednoter:crawl-job";
 // 原生下拉菜单在不同系统上的默认配色不一样，显式设置选项颜色以保证文字可见。
@@ -46,8 +45,6 @@ export function PostCollector({ disabled, onImported }: { disabled: boolean; onI
       setPendingResult(null);
       setError("");
       setMessage(`已加入 ${incoming.length} 条采集结果，当前保留 ${next.length} 条。沿用当前分类筛选。`);
-      try { await cleanupPendingImages(); }
-      catch { setError("帖子已加入；淘汰图片清理未完成，可点击下方“清理淘汰图片”重试。"); }
     } catch (error) {
       setError(error instanceof Error ? error.message : "结果保存失败，请重试加入列表");
       setPendingResult(posts);
@@ -124,8 +121,9 @@ export function PostCollector({ disabled, onImported }: { disabled: boolean; onI
     } catch (error) { setError(error instanceof Error ? error.message : "停止失败"); }
   }
 
-  return <section className="mt-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm">
+  return <section className="mt-6 rounded-2xl border border-brand-200 bg-brand-50 p-5 shadow-sm">
     <h2 className="text-lg font-semibold text-slate-900">采集小红书帖子</h2>
+    <p className="mt-2 text-sm text-amber-700">自动采集可能触发违规导致账号限流,建议使用手动采集或者使用小号</p>
     <p className="mt-2 text-sm text-slate-500">推荐流采集来自登录账号的小红书首页。开始后请在弹出的浏览器中扫码登录或完成验证，结果会自动加入列表。</p>
     <form className="mt-4 flex flex-wrap items-end gap-4" onSubmit={event => { event.preventDefault(); void start(); }}>
       <label className="text-sm text-slate-600">采集方式

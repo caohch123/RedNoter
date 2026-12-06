@@ -35,10 +35,10 @@ export function AuthShell({ mode }: { mode: AuthMode }) {
 
       <aside className="hidden p-3 lg:block">
         <div className="grain relative flex h-full flex-col justify-between overflow-hidden rounded-2xl bg-sand-100 p-12 xl:p-16">
-          {/* 和首页一样的窗边暖光与树影 */}
+          {/* 浅紫色光晕和树影 */}
           <div
             aria-hidden="true"
-            className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_60%_at_100%_0%,rgba(255,226,182,0.55),rgba(255,226,182,0)_70%)]"
+            className="pointer-events-none absolute inset-0 bg-[radial-gradient(70%_60%_at_100%_0%,rgba(222,194,243,0.55),rgba(222,194,243,0)_70%)]"
           />
           <LeafShadow className="right-0 top-0 h-[75%] w-full" />
           <StarMark className="relative text-brand-500" size={32} />

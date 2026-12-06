@@ -64,7 +64,7 @@ export function SiteFooter() {
       {/* 底部的大字标：上方受光、往下渐隐，下半截被页面边缘切掉 */}
       <p
         aria-hidden="true"
-        className="pointer-events-none -mb-[0.32em] select-none bg-[linear-gradient(180deg,rgba(250,249,245,0.2)_0%,rgba(250,249,245,0.04)_70%,rgba(250,249,245,0)_100%)] bg-clip-text text-center font-serif text-[34vw] leading-none tracking-[0.12em] text-transparent lg:text-[320px]"
+        className="pointer-events-none -mb-[0.32em] select-none bg-[linear-gradient(180deg,color-mix(in_srgb,var(--color-paper)_20%,transparent)_0%,color-mix(in_srgb,var(--color-paper)_4%,transparent)_70%,transparent_100%)] bg-clip-text text-center font-serif text-[34vw] leading-none tracking-[0.12em] text-transparent lg:text-[320px]"
       >
         摘星
       </p>

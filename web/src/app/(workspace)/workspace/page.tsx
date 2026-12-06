@@ -13,7 +13,7 @@ export default function WorkspaceHomePage() {
         {WORKSPACE_MODULES.map((module) => (
           <li key={module.slug}>
             <Link
-              className="group flex h-full flex-col rounded-2xl border border-slate-200 bg-white p-6 shadow-soft transition hover:-translate-y-0.5 hover:border-brand-200"
+              className="group flex h-full flex-col rounded-2xl border border-brand-200 bg-brand-50 p-6 shadow-soft transition hover:-translate-y-0.5 hover:border-brand-300"
               href={`/workspace/${module.slug}`}
             >
               <div className="flex items-center justify-between">

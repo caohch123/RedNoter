@@ -21,8 +21,8 @@ export function WorkspaceNav() {
             aria-current={active ? "page" : undefined}
             className={
               active
-                ? "shrink-0 rounded-lg bg-brand-50 px-3.5 py-2 text-sm font-semibold text-brand-600"
-                : "shrink-0 rounded-lg px-3.5 py-2 text-sm font-medium text-slate-600 transition hover:bg-slate-50 hover:text-slate-900"
+                ? "shrink-0 rounded-lg bg-brand-100 px-3.5 py-2 text-sm font-semibold text-brand-700"
+                : "shrink-0 rounded-lg px-3.5 py-2 text-sm font-medium text-slate-600 transition hover:bg-brand-50 hover:text-brand-700"
             }
             href={item.href}
           >

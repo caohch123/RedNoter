@@ -22,7 +22,7 @@ export function Letter({ letter }: { letter: LetterContent }) {
           {/* 信纸下面再垫一张，露出一点边，像随手放在桌上的两页纸 */}
           <div aria-hidden="true" className="absolute inset-0 translate-x-2 translate-y-2 rotate-[1.4deg] rounded-[6px] bg-[#f6f1e6] shadow-card" />
 
-          <article className="grain relative -rotate-[0.6deg] overflow-hidden rounded-[6px] bg-[#fffdf8] px-7 pb-12 pt-14 shadow-float ring-1 ring-ink-900/5 sm:px-14">
+          <article className="grain relative -rotate-[0.6deg] overflow-hidden rounded-[6px] bg-white px-7 pb-12 pt-14 shadow-float ring-1 ring-ink-900/5 sm:px-14">
             {/* 三折信纸的两道折痕：一道暗、一道亮，像真的被折过 */}
             <div
               aria-hidden="true"
@@ -33,7 +33,7 @@ export function Letter({ letter }: { letter: LetterContent }) {
             {/* 邮票 */}
             <div
               aria-hidden="true"
-              className="absolute right-6 top-6 rotate-[7deg] rounded-[4px] border-2 border-dashed border-brand-400/50 bg-[#fffdf8] p-1 sm:right-8 sm:top-8"
+              className="absolute right-6 top-6 rotate-[7deg] rounded-[4px] border-2 border-dashed border-brand-400/50 bg-white p-1 sm:right-8 sm:top-8"
             >
               <div className="flex h-[68px] w-14 flex-col items-center justify-center gap-1.5 rounded-[2px] bg-brand-50 text-brand-500">
                 <StarMark size={20} />

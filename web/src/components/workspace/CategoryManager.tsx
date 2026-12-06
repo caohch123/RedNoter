@@ -1,16 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { saveCategories, type Category } from "@/lib/categories";
 
 type Props = {
   categories: Category[];
   disabled: boolean;
+  toolbarAction: ReactNode;
+  adjacentAction: ReactNode;
   onChange: (categories: Category[], selectedId?: string) => void;
 };
 
 // 分类表单独立为组件，页面负责筛选，组件负责编辑和保存。
-export function CategoryManager({ categories, disabled, onChange }: Props) {
+export function CategoryManager({ categories, disabled, onChange, toolbarAction, adjacentAction }: Props) {
   const [open, setOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -63,19 +65,25 @@ export function CategoryManager({ categories, disabled, onChange }: Props) {
 
   return (
     <div className="mt-4">
-      <button type="button" disabled={disabled} aria-expanded={open} aria-controls="category-editor"
-        onClick={() => setOpen(!open)}
-        className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50">
-        {open ? "收起分类管理" : "管理分类"}
-      </button>
+      <div className="flex items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <button type="button" disabled={disabled} aria-expanded={open} aria-controls="category-editor"
+            onClick={() => setOpen(!open)}
+            className="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm text-slate-600 hover:bg-slate-50 disabled:opacity-50 sm:px-4">
+            {open ? "收起分类管理" : "管理分类"}
+          </button>
+          {adjacentAction}
+        </div>
+        {toolbarAction}
+      </div>
       {open && (
-        <section id="category-editor" className="mt-4 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
+        <section id="category-editor" className="mt-4 rounded-2xl border border-brand-200 bg-brand-50 p-6 shadow-sm">
           <h2 className="text-lg font-semibold text-slate-900">管理分类</h2>
           <p className="mt-2 text-sm text-slate-500">标题、正文或原帖话题标签命中任意关键词，即归入分类。图片不参与匹配。一篇帖子可以属于多个分类。删除分类不会删除帖子或收藏。</p>
           <div className="mt-4 space-y-3">
             {categories.length === 0 && <p className="text-sm text-slate-500">还没有分类，请在下方添加。</p>}
             {categories.map(category => (
-              <div key={category.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-slate-50 p-3">
+              <div key={category.id} className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-brand-100/60 p-3">
                 <div className="min-w-0">
                   <p className="font-medium text-slate-900">{category.name}</p>
                   <p className="mt-1 break-words text-sm text-slate-500">关键词：{category.keywords.join("、")}</p>

@@ -90,7 +90,7 @@ export function HeroWall({ posts, children }: { posts: Post[]; children: ReactNo
       */}
       <div
         aria-hidden="true"
-        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_115%_34%_at_50%_50%,rgba(250,249,245,1)_52%,rgba(250,249,245,0.82)_70%,rgba(250,249,245,0)_100%),linear-gradient(to_bottom,rgba(250,249,245,1)_0%,rgba(250,249,245,0)_16%,rgba(250,249,245,0)_84%,rgba(250,249,245,1)_100%)] md:bg-[radial-gradient(ellipse_50%_44%_at_50%_50%,rgba(250,249,245,1)_50%,rgba(250,249,245,0.85)_68%,rgba(250,249,245,0)_100%),linear-gradient(to_bottom,rgba(250,249,245,1)_0%,rgba(250,249,245,0)_14%,rgba(250,249,245,0)_86%,rgba(250,249,245,1)_100%)]"
+        className="pointer-events-none absolute inset-0 -z-10 bg-[radial-gradient(ellipse_115%_34%_at_50%_50%,var(--color-paper)_52%,color-mix(in_srgb,var(--color-paper)_82%,transparent)_70%,transparent_100%),linear-gradient(to_bottom,var(--color-paper)_0%,transparent_16%,transparent_84%,var(--color-paper)_100%)] md:bg-[radial-gradient(ellipse_50%_44%_at_50%_50%,var(--color-paper)_50%,color-mix(in_srgb,var(--color-paper)_85%,transparent)_68%,transparent_100%),linear-gradient(to_bottom,var(--color-paper)_0%,transparent_14%,transparent_86%,var(--color-paper)_100%)]"
       />
 
       <div className="relative max-w-[760px]">{children}</div>

@@ -22,8 +22,8 @@ export default function WorkspaceLayout({ children }: LayoutProps<"/workspace">)
   return (
     <CurrentUserProvider>
       <UserPreferencesProvider>
-        <div className={`flex min-h-screen flex-col bg-slate-50 text-slate-900 ${styles.shell}`}>
-          <header className={`sticky top-0 z-40 border-b border-slate-200 bg-white/90 backdrop-blur-md ${styles.hostHeader}`}>
+        <div className={`flex min-h-screen flex-col bg-white text-slate-900 ${styles.shell}`}>
+          <header className={`sticky top-0 z-40 border-b border-brand-200 bg-white/90 backdrop-blur-md ${styles.hostHeader}`}>
             <div className="mx-auto flex h-16 max-w-[1480px] items-center justify-between gap-4 px-5 sm:px-6">
               <Logo href="/workspace" />
               <UserMenu />

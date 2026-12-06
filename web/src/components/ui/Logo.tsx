@@ -16,7 +16,7 @@ export function StarMark({ size = 20, className }: { size?: number; className?: 
   );
 }
 
-/** 品牌标识：粉红色的星 + 「摘星」字样。tone="light" 用在深色背景上 */
+/** 品牌标识：紫色的星 + 「摘星」字样。tone="light" 用在深色背景上 */
 export function Logo({
   href = "/",
   size = "md",
