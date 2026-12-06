@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { currentUser, errorResponse } from "@/lib/mock/http";
 
-// MOCK：GET /api/auth/me（账号被停用或删除后同样返回 401）
+// MOCK：GET /api/auth/me
 export async function GET() {
   const user = await currentUser();
   if (!user) {

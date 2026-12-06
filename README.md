@@ -16,12 +16,15 @@ star 成功写回文案后，工作稿可在原链接恢复。创作页也会恢
 Copy-Item .env.example .env
 npm ci
 npm --prefix web ci
+npm --prefix admin ci
 docker compose up -d --wait
 npm run db:generate
 npm run db:migrate
 ```
 
 分三个终端在仓库根目录运行 `npm run dev:api`、`npm run dev:worker`、`npm run dev:web`。打开 [创作工作区](http://localhost:3000/workspace/create)，注册或登录。首次进入显示一篇可编辑的原型示例。点击「新建笔记」从空白稿开始。生成、重新生成和对话改稿会更新笔记，编辑冲突时可在对话内查看候选。
+
+官网后台是单独的进程（默认 3003 端口）：另开一个终端运行 `npm run dev:admin`，打开 http://localhost:3003 。管理员密码在 `admin/.env.local` 里设置，详见[后台说明](admin/README.md)。
 
 若使用现有 PostgreSQL 和 Redis，设置 `DATABASE_URL` 和 `REDIS_URL` 后可直接迁移及启动。变更 Web 端口时同步设置 `APP_ORIGIN` 和 `ACCOUNT_ME_URL`。变更 API 端口时在 Web 环境设 `CREATION_API_TARGET`。
 

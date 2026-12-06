@@ -1,6 +1,7 @@
 /**
  * 官网内容的数据结构（前后端契约）。
  * 后台按「板块」整块保存，官网首页读取全部板块；后端照着这里实现即可，接口说明见 web/README.md。
+ * 官网（web/）和后台（admin/）共用这个文件，这里不要引入任何 npm 包。
  */
 
 /** 首屏照片墙（轮播图）里的一篇笔记 */
@@ -31,6 +32,17 @@ export type ShowcaseNote = WallPost & {
   sample: boolean;
 };
 
+/** 「工作台一览」里的一张产品截图，展示工作台本身长什么样 */
+export type ProductShot = {
+  id: string;
+  /** 截图对应的模块，也是切换按钮上的字，如「AI 创作」 */
+  title: string;
+  /** 一两句介绍：这个界面能做什么 */
+  description: string;
+  /** 截图地址：/api/uploads/*（后台上传）；建议 16:10 的横图 */
+  image: string;
+};
+
 /** 首屏下方滚动的热门话题 */
 export type TopicItem = {
   id: string;
@@ -58,6 +70,7 @@ export type LetterContent = {
 export type SiteContent = {
   wall: WallPost[];
   showcase: ShowcaseNote[];
+  products: ProductShot[];
   topics: TopicItem[];
   faqs: FaqItem[];
   letter: LetterContent;
@@ -65,7 +78,7 @@ export type SiteContent = {
 
 export type SiteSection = keyof SiteContent;
 
-export const SITE_SECTIONS = ["wall", "showcase", "topics", "faqs", "letter"] as const satisfies readonly SiteSection[];
+export const SITE_SECTIONS = ["wall", "showcase", "products", "topics", "faqs", "letter"] as const satisfies readonly SiteSection[];
 
 /** 后台上传图片接口的返回值 */
 export type UploadResult = {
