@@ -12,6 +12,7 @@ import {
   type PiRequestStatus,
   type PiState,
   type PiUiRequest,
+  type PiUiAnswer,
 } from "@/lib/api/pi";
 
 type ToolRun = { id: string; name: string; args: Record<string, unknown>; output?: string; status: "running" | "done" | "failed"; durationMs?: number };
@@ -21,6 +22,49 @@ export type PiSendResult =
   | { ok: false; requestId: string; code: string; status: number; message: string; retryable: boolean; conflict: boolean };
 
 export type PiActiveRequest = { requestId: string; status: PiRequestStatus; error?: string };
+
+type SessionNotice = { id: string; text: string; kind: "info" | "warning" | "error" };
+type SessionRetryInfo = { attempt: number; maxAttempts: number; delayMs?: number; errorMessage?: string };
+
+type SessionStore = {
+  key: string | null;
+  status: "idle" | "opening" | "ready" | "error";
+  error: string;
+  state: PiState | null;
+  models: PiModel[];
+  messages: PiMessage[];
+  messageStart: number;
+  loadingHistory: boolean;
+  artifacts: Record<string, PiArtifact>;
+  streaming: { text: string; thinking: string } | null;
+  tools: ToolRun[];
+  uiRequests: PiUiRequest[];
+  notices: SessionNotice[];
+  compacting: boolean;
+  retryInfo: SessionRetryInfo | null;
+  activeRequest: PiActiveRequest | null;
+};
+
+function createEmptyStore(key: string | null, status: "idle" | "opening" | "ready" | "error"): SessionStore {
+  return {
+    key,
+    status,
+    error: "",
+    state: null,
+    models: [],
+    messages: [],
+    messageStart: 0,
+    loadingHistory: false,
+    artifacts: {},
+    streaming: null,
+    tools: [],
+    uiRequests: [],
+    notices: [],
+    compacting: false,
+    retryInfo: null,
+    activeRequest: null,
+  };
+}
 
 const textOf = (message: PiMessage) => {
   const content = (message as { content?: unknown }).content;
@@ -39,86 +83,143 @@ function artifactsToMap(list?: PiArtifact[]): Record<string, PiArtifact> {
 }
 
 export function usePiSession(draftId: string | undefined, enabled: boolean) {
-  const [status, setStatus] = useState<"idle" | "opening" | "ready" | "error">("idle");
-  const [error, setError] = useState("");
-  const [state, setState] = useState<PiState | null>(null);
-  const [models, setModels] = useState<PiModel[]>([]);
-  const [messages, setMessages] = useState<PiMessage[]>([]);
-  const [messageStart, setMessageStart] = useState(0);
-  const [loadingHistory, setLoadingHistory] = useState(false);
-  const [artifacts, setArtifacts] = useState<Record<string, PiArtifact>>({});
-  const [streaming, setStreaming] = useState<{ text: string; thinking: string } | null>(null);
-  const [tools, setTools] = useState<ToolRun[]>([]);
-  const [uiRequests, setUiRequests] = useState<PiUiRequest[]>([]);
-  const [notices, setNotices] = useState<{ id: string; text: string; kind: "info" | "warning" | "error" }[]>([]);
-  const [compacting, setCompacting] = useState(false);
-  const [retryInfo, setRetryInfo] = useState<{ attempt: number; maxAttempts: number; delayMs?: number; errorMessage?: string } | null>(null);
-  const [activeRequest, setActiveRequest] = useState<PiActiveRequest | null>(null);
+  const activeKey = enabled && draftId ? draftId : null;
+  const [prevActiveKey, setPrevActiveKey] = useState<string | null>(activeKey);
+  const [store, setStore] = useState<SessionStore>(() =>
+    createEmptyStore(activeKey, activeKey ? "opening" : "idle"),
+  );
+  if (prevActiveKey !== activeKey) {
+    setPrevActiveKey(activeKey);
+    setStore(createEmptyStore(activeKey, activeKey ? "opening" : "idle"));
+  }
+  const current =
+    activeKey && store.key === activeKey && prevActiveKey === activeKey
+      ? store
+      : createEmptyStore(activeKey, activeKey ? "opening" : "idle");
+
+  const activeKeyRef = useRef<string | null>(activeKey);
+  const openSeqRef = useRef(0);
   const seq = useRef(0);
   const sessionIdRef = useRef<string | null>(null);
   const source = useRef<EventSource | null>(null);
   const retry = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const closed = useRef(false);
+  const connectRef = useRef<(after: number) => void>(() => undefined);
+  const pendingStreamRef = useRef<{ targetKey: string; value: { text: string; thinking: string } } | null>(null);
+  const streamRafRef = useRef<number | null>(null);
+
+  const updateKeyStore = useCallback((targetKey: string, updater: (prev: SessionStore) => SessionStore) => {
+    setStore((prev) => {
+      if (activeKeyRef.current !== targetKey) return prev;
+      const base = prev.key === targetKey ? prev : createEmptyStore(targetKey, "opening");
+      return updater(base);
+    });
+  }, []);
+
+  const cancelPendingStream = useCallback(() => {
+    if (streamRafRef.current !== null) {
+      cancelAnimationFrame(streamRafRef.current);
+      streamRafRef.current = null;
+    }
+    pendingStreamRef.current = null;
+  }, []);
 
   const notify = useCallback((text: string, kind: "info" | "warning" | "error" = "info") => {
+    const targetKey = activeKeyRef.current;
+    if (!targetKey) return;
     const id = Math.random().toString(36).slice(2);
-    setNotices((items) => [...items, { id, text, kind }].slice(-3));
-    setTimeout(() => setNotices((items) => items.filter((item) => item.id !== id)), 5000);
-  }, []);
+    updateKeyStore(targetKey, (prev) => ({
+      ...prev,
+      notices: [...prev.notices, { id, text, kind }].slice(-3),
+    }));
+    setTimeout(() => {
+      updateKeyStore(targetKey, (prev) => ({
+        ...prev,
+        notices: prev.notices.filter((item) => item.id !== id),
+      }));
+    }, 5000);
+  }, [updateKeyStore]);
 
-  const applySnapshot = useCallback((next: PiState, options?: { resetSeq?: boolean }) => {
+  const applySnapshot = useCallback((
+    targetKey: string,
+    next: PiState,
+    options?: { resetSeq?: boolean; status?: SessionStore["status"]; models?: PiModel[] },
+  ) => {
     const switched = sessionIdRef.current !== null && sessionIdRef.current !== next.sessionId;
     sessionIdRef.current = next.sessionId;
-    setState(next);
-    setMessages(next.messages ?? []);
-    setMessageStart(next.messageStart ?? 0);
-    setArtifacts((prev) => {
-      const incoming = artifactsToMap(next.artifacts);
-      return switched || options?.resetSeq ? incoming : { ...prev, ...incoming };
-    });
-    if (Array.isArray(next.pendingRequests)) {
-      setUiRequests(next.pendingRequests);
-    }
-    if (!next.busy) {
-      setStreaming(null);
-      setTools([]);
-    }
     seq.current = options?.resetSeq ? next.cursor : Math.max(seq.current, next.cursor);
-  }, []);
+    const incoming = artifactsToMap(next.artifacts);
+    const nextMessages = next.messages ?? [];
+    updateKeyStore(targetKey, (prev) => {
+      const sameLength = !switched && !options?.resetSeq && prev.messages.length === nextMessages.length;
+      const prevLast = prev.messages.at(-1);
+      const nextLast = nextMessages.at(-1);
+      const prevStamp = (prevLast as { timestamp?: number } | undefined)?.timestamp ?? 0;
+      const nextStamp = (nextLast as { timestamp?: number } | undefined)?.timestamp ?? 0;
+      const reuseMessages = Boolean(
+        sameLength &&
+        (prev.messages.length === 0 || (
+          prevLast &&
+          nextLast &&
+          prevLast.role === nextLast.role &&
+          prevStamp === nextStamp &&
+          textOf(prevLast).length === textOf(nextLast).length
+        )),
+      );
+      return {
+        ...prev,
+        status: options?.status ?? prev.status,
+        error: "",
+        models: options?.models ?? prev.models,
+        state: next,
+        messages: reuseMessages ? prev.messages : nextMessages,
+        messageStart: next.messageStart ?? 0,
+        artifacts: switched || options?.resetSeq ? incoming : { ...prev.artifacts, ...incoming },
+        uiRequests: Array.isArray(next.pendingRequests) ? next.pendingRequests : prev.uiRequests,
+        streaming: next.busy ? prev.streaming : null,
+        tools: next.busy ? prev.tools : [],
+      };
+    });
+  }, [updateKeyStore]);
 
   const refresh = useCallback(async () => {
-    if (!draftId) return;
-    const result = await pi.state(draftId);
-    setModels(result.models);
-    applySnapshot(result.state);
-  }, [draftId, applySnapshot]);
+    if (!activeKey) return;
+    const result = await pi.state(activeKey);
+    applySnapshot(activeKey, result.state, { models: result.models });
+  }, [activeKey, applySnapshot]);
+
+  const currentSessionId = current.state?.sessionId;
+  const currentMessageStart = current.messageStart;
+  const currentLoadingHistory = current.loadingHistory;
 
   const loadMoreHistory = useCallback(async () => {
-    if (!draftId || !state?.sessionId || messageStart <= 0 || loadingHistory) return;
-    const targetSessionId = state.sessionId;
-    setLoadingHistory(true);
+    if (!activeKey || !currentSessionId || currentMessageStart <= 0 || currentLoadingHistory) return;
+    updateKeyStore(activeKey, (prev) => ({ ...prev, loadingHistory: true }));
     try {
-      const page = await pi.history(draftId, targetSessionId, messageStart);
+      const page = await pi.history(activeKey, currentSessionId, currentMessageStart);
       if (sessionIdRef.current !== page.sessionId) return;
-      setMessages((current) => [...page.messages, ...current]);
-      setMessageStart(page.messageStart);
-      if (page.artifacts.length) {
-        setArtifacts((prev) => ({ ...artifactsToMap(page.artifacts), ...prev }));
-      }
+      const olderArtifacts = page.artifacts.length ? artifactsToMap(page.artifacts) : null;
+      updateKeyStore(activeKey, (prev) => ({
+        ...prev,
+        messages: [...page.messages, ...prev.messages],
+        messageStart: page.messageStart,
+        artifacts: olderArtifacts ? { ...olderArtifacts, ...prev.artifacts } : prev.artifacts,
+      }));
     } catch (cause) {
       notify(cause instanceof Error ? cause.message : "加载更早消息失败", "error");
     } finally {
-      setLoadingHistory(false);
+      updateKeyStore(activeKey, (prev) => ({ ...prev, loadingHistory: false }));
     }
-  }, [draftId, state?.sessionId, messageStart, loadingHistory, notify]);
+  }, [activeKey, currentSessionId, currentMessageStart, currentLoadingHistory, notify, updateKeyStore]);
 
-  const handle = useCallback((event: PiEvent) => {
+  const handle = useCallback((targetKey: string, event: PiEvent) => {
     const data = event.data as Record<string, unknown>;
     if (event.type === "snapshot") {
+      cancelPendingStream();
       const next = data.state as PiState | undefined;
       if (next) {
-        applySnapshot(next, { resetSeq: true });
-        setRetryInfo(null);
+        applySnapshot(targetKey, next, { resetSeq: true });
+        updateKeyStore(targetKey, (prev) => ({ ...prev, retryInfo: null }));
       }
       return;
     }
@@ -130,11 +231,13 @@ export function usePiSession(draftId: string | undefined, enabled: boolean) {
       const reqStatus = typeof data.status === "string" ? (data.status as PiRequestStatus) : null;
       const reqError = typeof data.error === "string" ? data.error : undefined;
       if (requestId && reqStatus) {
-        setActiveRequest({ requestId, status: reqStatus, error: reqError });
-        if (reqStatus === "succeeded" || reqStatus === "failed" || reqStatus === "cancelled") {
-          setStreaming(null);
-          setRetryInfo(null);
-        }
+        const settled = reqStatus === "succeeded" || reqStatus === "failed" || reqStatus === "cancelled";
+        updateKeyStore(targetKey, (prev) => ({
+          ...prev,
+          activeRequest: { requestId, status: reqStatus, error: reqError },
+          streaming: settled ? null : prev.streaming,
+          retryInfo: settled ? null : prev.retryInfo,
+        }));
         if (reqStatus === "failed" && reqError) {
           notify(reqError, "error");
         }
@@ -145,95 +248,153 @@ export function usePiSession(draftId: string | undefined, enabled: boolean) {
     if (event.type === "session") {
       const artifact = data.artifact as PiArtifact | undefined;
       if (artifact?.toolCallId) {
-        setArtifacts((prev) => ({ ...prev, [artifact.toolCallId]: artifact }));
+        updateKeyStore(targetKey, (prev) => ({
+          ...prev,
+          artifacts: { ...prev.artifacts, [artifact.toolCallId]: artifact },
+        }));
       }
       const inner = data.event as { type?: string; [key: string]: unknown } | undefined;
       const type = inner?.type;
       if (type === "message_update") {
-        setRetryInfo(null);
         const partial = (inner?.assistantMessageEvent as { partial?: PiMessage; delta?: string; type?: string } | undefined)?.partial;
         if (partial) {
           const content = (partial as { content?: { type: string; text?: string; thinking?: string }[] }).content ?? [];
-          setStreaming({
+          const nextStreaming = {
             text: content.filter((part) => part.type === "text").map((part) => part.text ?? "").join(""),
             thinking: content.filter((part) => part.type === "thinking").map((part) => part.thinking ?? "").join(""),
-          });
+          };
+          pendingStreamRef.current = { targetKey, value: nextStreaming };
+          if (streamRafRef.current === null) {
+            streamRafRef.current = requestAnimationFrame(() => {
+              streamRafRef.current = null;
+              const pending = pendingStreamRef.current;
+              pendingStreamRef.current = null;
+              if (!pending) return;
+              updateKeyStore(pending.targetKey, (prev) => ({ ...prev, retryInfo: null, streaming: pending.value }));
+            });
+          }
+        } else {
+          updateKeyStore(targetKey, (prev) => (prev.retryInfo ? { ...prev, retryInfo: null } : prev));
         }
       }
       if (type === "message_end") {
+        cancelPendingStream();
         const message = inner?.message as PiMessage | undefined;
-        if (message && (message.role === "assistant" || message.role === "user")) {
-          setMessages((items) => {
+        updateKeyStore(targetKey, (prev) => {
+          if (message && (message.role === "assistant" || message.role === "user")) {
             const stamp = (item: unknown) => (item as { timestamp?: number }).timestamp ?? 0;
-            if (stamp(message) && items.some((item) => Math.abs(stamp(item) - stamp(message)) < 1)) return items;
-            return [...items, message];
-          });
-        }
-        setStreaming(null);
+            const exists = Boolean(stamp(message) && prev.messages.some((item) => Math.abs(stamp(item) - stamp(message)) < 1));
+            return {
+              ...prev,
+              messages: exists ? prev.messages : [...prev.messages, message],
+              streaming: null,
+            };
+          }
+          return { ...prev, streaming: null };
+        });
       }
       if (type === "tool_execution_start") {
         const tool = inner as { toolCallId: string; toolName: string; args: Record<string, unknown> };
-        setTools((items) => [...items.filter((item) => item.id !== tool.toolCallId),
-          { id: tool.toolCallId, name: tool.toolName, args: tool.args ?? {}, status: "running" }]);
+        updateKeyStore(targetKey, (prev) => ({
+          ...prev,
+          tools: [
+            ...prev.tools.filter((item) => item.id !== tool.toolCallId),
+            { id: tool.toolCallId, name: tool.toolName, args: tool.args ?? {}, status: "running" },
+          ],
+        }));
       }
       if (type === "tool_execution_end") {
         const tool = inner as { toolCallId: string; result?: { content?: { text?: string }[] }; isError?: boolean; durationMs?: number };
-        setTools((items) => items.map((item) => item.id === tool.toolCallId
-          ? { ...item, status: tool.isError ? "failed" : "done", durationMs: tool.durationMs,
-            output: tool.result?.content?.map((part) => part.text ?? "").join("\n") ?? "" }
-          : item));
+        const output = tool.result?.content?.map((part) => part.text ?? "").join("\n") ?? "";
+        updateKeyStore(targetKey, (prev) => ({
+          ...prev,
+          tools: prev.tools.map((item) =>
+            item.id === tool.toolCallId
+              ? { ...item, status: tool.isError ? "failed" : "done", durationMs: tool.durationMs, output }
+              : item,
+          ),
+        }));
       }
       if (type === "auto_retry_start") {
         const attempt = Number(inner?.attempt ?? 1);
         const maxAttempts = Number(inner?.maxAttempts ?? 3);
         const delayMs = typeof inner?.delayMs === "number" ? inner.delayMs : undefined;
         const errorMessage = typeof inner?.errorMessage === "string" ? inner.errorMessage : undefined;
-        setRetryInfo({ attempt, maxAttempts, delayMs, errorMessage });
+        updateKeyStore(targetKey, (prev) => ({
+          ...prev,
+          retryInfo: { attempt, maxAttempts, delayMs, errorMessage },
+        }));
       }
       if (type === "auto_retry_end") {
-        setRetryInfo(null);
+        updateKeyStore(targetKey, (prev) => ({ ...prev, retryInfo: null }));
       }
       if (type === "agent_settled") {
-        setStreaming(null);
-        setRetryInfo(null);
+        cancelPendingStream();
+        updateKeyStore(targetKey, (prev) => ({
+          ...prev,
+          streaming: null,
+          retryInfo: null,
+          state: prev.state ? { ...prev.state, busy: false } : prev.state,
+        }));
         // 已经落进 messages 的工具卡片会重新渲染，这里的临时列表该清掉了。
-        void refresh().then(() => setTools([])).catch(() => undefined);
+        void refresh()
+          .then(() => updateKeyStore(targetKey, (prev) => ({ ...prev, tools: [] })))
+          .catch(() => undefined);
       }
-      if (type === "compaction_start") setCompacting(true);
-      if (type === "compaction_end") setCompacting(false);
+      if (type === "compaction_start") {
+        updateKeyStore(targetKey, (prev) => ({ ...prev, compacting: true }));
+      }
+      if (type === "compaction_end") {
+        updateKeyStore(targetKey, (prev) => ({ ...prev, compacting: false }));
+      }
     }
     if (event.type === "state") {
       const nextPartial = data as Partial<PiState>;
-      setState((current) => current ? {
-        ...current,
-        ...nextPartial,
-        messages: current.messages,
-      } : current);
-      if (Array.isArray(nextPartial.pendingRequests)) {
-        setUiRequests(nextPartial.pendingRequests);
-      }
+      updateKeyStore(targetKey, (prev) => ({
+        ...prev,
+        state: prev.state
+          ? {
+              ...prev.state,
+              ...nextPartial,
+              messages: prev.state.messages,
+            }
+          : prev.state,
+        uiRequests: Array.isArray(nextPartial.pendingRequests) ? nextPartial.pendingRequests : prev.uiRequests,
+      }));
     }
     if (event.type === "session_changed") {
-      setStreaming(null);
-      setTools([]);
-      setActiveRequest(null);
+      cancelPendingStream();
+      updateKeyStore(targetKey, (prev) => ({
+        ...prev,
+        streaming: null,
+        tools: [],
+        activeRequest: null,
+      }));
       void refresh().catch(() => undefined);
     }
     if (event.type === "ui") {
       const request = data as unknown as PiUiRequest;
-      if (request.dialog) setUiRequests((items) => [...items.filter((item) => item.id !== request.id), request]);
-      else if (request.method === "notify" && request.message) notify(request.message, request.notifyType ?? "info");
+      if (request.dialog) {
+        updateKeyStore(targetKey, (prev) => ({
+          ...prev,
+          uiRequests: [...prev.uiRequests.filter((item) => item.id !== request.id), request],
+        }));
+      } else if (request.method === "notify" && request.message) {
+        notify(request.message, request.notifyType ?? "info");
+      }
     }
     if (event.type === "error") notify(String(data.message ?? "Pi 执行出错"), "error");
-    if (event.type === "handoff") notify(String(data.state) === "terminal" ? "会话已移交给网页终端" : "会话已回到网页", "info");
-  }, [applySnapshot, notify, refresh]);
+  }, [applySnapshot, cancelPendingStream, notify, refresh, updateKeyStore]);
 
   const connect = useCallback((after: number) => {
-    if (!draftId) return;
+    if (!activeKey) return;
+    const targetKey = activeKey;
+    clearTimeout(retry.current);
+    retry.current = undefined;
     source.current?.close();
-    const stream = new EventSource(pi.events(draftId, after));
+    const stream = new EventSource(pi.events(targetKey, after));
     source.current = stream;
-    const types = ["snapshot", "request", "session", "state", "ui", "error", "handoff", "compaction", "session_changed", "accepted"];
+    const types = ["snapshot", "request", "session", "state", "ui", "error", "compaction", "session_changed", "accepted"];
     for (const type of types) {
       stream.addEventListener(type, (message) => {
         // EventSource 断线时触发的原生 error 事件没有 data，不能当作服务端事件解析。
@@ -241,55 +402,107 @@ export function usePiSession(draftId: string | undefined, enabled: boolean) {
         if (typeof raw !== "string" || !raw) return;
         let payload: Record<string, unknown>;
         try { payload = JSON.parse(raw) as Record<string, unknown>; } catch { return; }
-        handle({ seq: Number((message as MessageEvent<string>).lastEventId || 0), at: Number(payload.at ?? 0), type, data: payload });
+        handle(targetKey, { seq: Number((message as MessageEvent<string>).lastEventId || 0), at: Number(payload.at ?? 0), type, data: payload });
       });
     }
     stream.onerror = () => {
       stream.close();
-      if (closed.current) return;
+      if (closed.current || source.current !== stream) return;
       clearTimeout(retry.current);
-      retry.current = setTimeout(() => connect(seq.current), 2500);
+      retry.current = setTimeout(() => {
+        retry.current = undefined;
+        connectRef.current(seq.current);
+      }, 2500);
     };
-  }, [draftId, handle]);
-
-  const open = useCallback(async () => {
-    if (!draftId || !enabled) return;
-    setStatus("opening");
-    setError("");
-    try {
-      const result = await pi.open(draftId);
-      setModels(result.models);
-      applySnapshot(result.state, { resetSeq: true });
-      setStatus("ready");
-      connect(result.state.cursor);
-    } catch (cause) {
-      setStatus("error");
-      setError(cause instanceof Error ? cause.message : "无法打开 Pi 会话");
-    }
-  }, [draftId, enabled, applySnapshot, connect]);
+  }, [activeKey, handle]);
 
   useEffect(() => {
+    connectRef.current = connect;
+  }, [connect]);
+
+  const open = useCallback(async () => {
+    const targetKey = activeKey;
+    if (!targetKey) return;
+    const opId = ++openSeqRef.current;
+    clearTimeout(retry.current);
+    retry.current = undefined;
+    closed.current = true;
+    source.current?.close();
+    source.current = null;
     closed.current = false;
-    setStatus("idle");
-    setMessages([]);
-    setMessageStart(0);
-    setArtifacts({});
-    setStreaming(null);
-    setTools([]);
-    setUiRequests([]);
-    setNotices([]);
-    setRetryInfo(null);
-    setActiveRequest(null);
     sessionIdRef.current = null;
     seq.current = 0;
-    if (enabled && draftId) void open();
+    updateKeyStore(targetKey, (prev) => ({ ...prev, status: "opening", error: "" }));
+    try {
+      const result = await pi.open(targetKey);
+      if (opId !== openSeqRef.current || activeKeyRef.current !== targetKey) return;
+      applySnapshot(targetKey, result.state, {
+        resetSeq: true,
+        status: "ready",
+        models: result.models,
+      });
+      connectRef.current(result.state.cursor);
+    } catch (cause) {
+      if (opId !== openSeqRef.current || activeKeyRef.current !== targetKey) return;
+      updateKeyStore(targetKey, (prev) => ({
+        ...prev,
+        status: "error",
+        error: cause instanceof Error ? cause.message : "无法打开 Pi 会话",
+      }));
+    }
+  }, [activeKey, applySnapshot, updateKeyStore]);
+
+  useEffect(() => {
+    activeKeyRef.current = activeKey;
+    const opId = ++openSeqRef.current;
+    clearTimeout(retry.current);
+    retry.current = undefined;
+    closed.current = false;
+    sessionIdRef.current = null;
+    seq.current = 0;
+
+    if (!activeKey) {
+      return () => {
+        openSeqRef.current += 1;
+        closed.current = true;
+        clearTimeout(retry.current);
+        retry.current = undefined;
+        source.current?.close();
+        source.current = null;
+      };
+    }
+
+    let cancelled = false;
+    void pi.open(activeKey)
+      .then((result) => {
+        if (cancelled || opId !== openSeqRef.current || activeKeyRef.current !== activeKey) return;
+        applySnapshot(activeKey, result.state, {
+          resetSeq: true,
+          status: "ready",
+          models: result.models,
+        });
+        connectRef.current(result.state.cursor);
+      })
+      .catch((cause) => {
+        if (cancelled || opId !== openSeqRef.current || activeKeyRef.current !== activeKey) return;
+        updateKeyStore(activeKey, (prev) => ({
+          ...prev,
+          status: "error",
+          error: cause instanceof Error ? cause.message : "无法打开 Pi 会话",
+        }));
+      });
+
     return () => {
+      cancelled = true;
+      cancelPendingStream();
+      openSeqRef.current += 1;
       closed.current = true;
       clearTimeout(retry.current);
+      retry.current = undefined;
       source.current?.close();
       source.current = null;
     };
-  }, [draftId, enabled, open]);
+  }, [activeKey, applySnapshot, cancelPendingStream, updateKeyStore]);
 
   const send = useCallback(async (
     text: string,
@@ -297,22 +510,25 @@ export function usePiSession(draftId: string | undefined, enabled: boolean) {
     extra?: PiPromptOptions,
   ): Promise<PiSendResult> => {
     const requestId = extra?.requestId ?? crypto.randomUUID();
-    if (!draftId || !state) {
+    if (!activeKey || !currentSessionId) {
       return { ok: false, requestId, code: "PI_NOT_READY", status: 0, message: "写作助手尚未就绪", retryable: false, conflict: false };
     }
     try {
-      const res = await pi.prompt(draftId, {
+      const res = await pi.prompt(activeKey, {
         text,
         mode,
         requestId,
-        sessionId: state.sessionId,
+        sessionId: currentSessionId,
         workspace: extra?.workspace,
         workspacePaths: extra?.workspacePaths,
         revision: extra?.revision,
         kind: extra?.kind,
       });
-      setActiveRequest({ requestId, status: res.status ?? "running", error: res.error });
-      if (mode === "send") setStreaming({ text: "", thinking: "" });
+      updateKeyStore(activeKey, (prev) => ({
+        ...prev,
+        activeRequest: { requestId, status: res.status ?? "running", error: res.error },
+        streaming: mode === "send" ? { text: "", thinking: "" } : prev.streaming,
+      }));
       return { ok: true, requestId };
     } catch (cause) {
       const code: string = cause instanceof ApiError ? cause.code : "UNKNOWN";
@@ -327,62 +543,86 @@ export function usePiSession(draftId: string | undefined, enabled: boolean) {
       notify(message, "error");
       return { ok: false, requestId, code, status, message, retryable, conflict };
     }
-  }, [draftId, state, notify, refresh]);
+  }, [activeKey, currentSessionId, notify, refresh, updateKeyStore]);
 
   const stop = useCallback(async () => {
-    if (!draftId) return;
-    await pi.stop(draftId).catch((cause) => notify(cause instanceof Error ? cause.message : "停止失败", "error"));
-  }, [draftId, notify]);
+    if (!activeKey) return;
+    await pi.stop(activeKey).catch((cause) => notify(cause instanceof Error ? cause.message : "停止失败", "error"));
+  }, [activeKey, notify]);
 
   const answer = useCallback(async (
     request: PiUiRequest,
-    payload: {
-      value?: string;
-      confirmed?: boolean;
-      cancelled?: boolean;
-      useRecommended?: boolean;
-      answers?: Record<string, string | string[]>;
-    },
+    payload: PiUiAnswer,
   ): Promise<boolean> => {
-    if (!draftId) return false;
+    if (!activeKey) return false;
     try {
-      await pi.answer(draftId, { id: request.id, ...payload });
-      setUiRequests((items) => items.filter((item) => item.id !== request.id));
+      await pi.answer(activeKey, { id: request.id, ...payload });
+      updateKeyStore(activeKey, (prev) => ({
+        ...prev,
+        uiRequests: prev.uiRequests.filter((item) => item.id !== request.id),
+      }));
       return true;
     } catch (cause) {
       const settled = cause instanceof ApiError && cause.status === 409 && String(cause.code) === "UI_REQUEST_SETTLED";
       if (settled) {
-        setUiRequests((items) => items.filter((item) => item.id !== request.id));
+        updateKeyStore(activeKey, (prev) => ({
+          ...prev,
+          uiRequests: prev.uiRequests.filter((item) => item.id !== request.id),
+        }));
         void refresh().catch(() => undefined);
       }
       notify(cause instanceof Error ? cause.message : "回应失败，请重试", "error");
       return false;
     }
-  }, [draftId, notify, refresh]);
+  }, [activeKey, notify, refresh, updateKeyStore]);
 
   const setModel = useCallback(async (provider: string, id: string) => {
-    if (!draftId) return;
-    await pi.model(draftId, provider, id).catch((cause) => notify(cause instanceof Error ? cause.message : "切换模型失败", "error"));
+    if (!activeKey) return;
+    await pi.model(activeKey, provider, id).catch((cause) => notify(cause instanceof Error ? cause.message : "切换模型失败", "error"));
     await refresh().catch(() => undefined);
-  }, [draftId, refresh, notify]);
+  }, [activeKey, refresh, notify]);
 
   const setThinking = useCallback(async (level: string) => {
-    if (!draftId) return;
-    await pi.thinking(draftId, level).catch((cause) => notify(cause instanceof Error ? cause.message : "设置失败", "error"));
+    if (!activeKey) return;
+    await pi.thinking(activeKey, level).catch((cause) => notify(cause instanceof Error ? cause.message : "设置失败", "error"));
     await refresh().catch(() => undefined);
-  }, [draftId, refresh, notify]);
+  }, [activeKey, refresh, notify]);
 
   const compact = useCallback(async () => {
-    if (!draftId) return;
-    await pi.compact(draftId).catch((cause) => notify(cause instanceof Error ? cause.message : "压缩失败", "error"));
-  }, [draftId, notify]);
+    if (!activeKey) return;
+    await pi.compact(activeKey).catch((cause) => notify(cause instanceof Error ? cause.message : "压缩失败", "error"));
+  }, [activeKey, notify]);
 
-  const readiness = state?.readiness ?? { ready: status === "ready" };
+  const readiness = current.state?.readiness ?? { ready: current.status === "ready" };
 
   return {
-    status, error, state, models, messages, messageStart, loadingHistory, artifacts, readiness,
-    streaming, tools, uiRequests, notices, compacting, retryInfo, activeRequest,
-    open, refresh, loadMoreHistory, send, stop, answer, setModel, setThinking, compact, notify, textOf,
+    status: current.status,
+    error: current.error,
+    state: current.state,
+    models: current.models,
+    messages: current.messages,
+    messageStart: current.messageStart,
+    loadingHistory: current.loadingHistory,
+    artifacts: current.artifacts,
+    readiness,
+    streaming: current.streaming,
+    tools: current.tools,
+    uiRequests: current.uiRequests,
+    notices: current.notices,
+    compacting: current.compacting,
+    retryInfo: current.retryInfo,
+    activeRequest: current.activeRequest,
+    open,
+    refresh,
+    loadMoreHistory,
+    send,
+    stop,
+    answer,
+    setModel,
+    setThinking,
+    compact,
+    notify,
+    textOf,
   };
 }
 

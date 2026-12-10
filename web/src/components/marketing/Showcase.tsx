@@ -1,11 +1,11 @@
 "use client";
 
 import { useRef, useState, type PointerEvent } from "react";
-import { Avatar } from "@/components/ui/Avatar";
-import { FadeImage as Image } from "@/components/ui/FadeImage";
+import { Avatar } from "@/components/marketing/ui/Avatar";
+import { FadeImage as Image } from "@/components/marketing/ui/FadeImage";
 import Link from "next/link";
 import { Bookmark, Heart, MessageCircle, X } from "lucide-react";
-import { btnPrimary } from "@/components/ui/styles";
+import { btnPrimary } from "@/components/marketing/ui/styles";
 import type { ShowcaseNote } from "@/lib/marketing/showcase";
 import { TitleIdeas } from "./TitleIdeas";
 

@@ -1,5 +1,5 @@
-import { LeafShadow } from "@/components/ui/LeafShadow";
-import { StarMark } from "@/components/ui/Logo";
+import { LeafShadow } from "@/components/marketing/ui/LeafShadow";
+import { StarMark } from "@/components/marketing/ui/Logo";
 import type { LetterContent } from "@/lib/site/types";
 
 /**

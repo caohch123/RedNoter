@@ -66,7 +66,7 @@ test("必需内容或图片超预算时不提交摘要请求", async () => {
   await assert.rejects(prepareContext({ ...subject, summarize, images: [image, image, image] }), ContextLimitError);
 });
 
-test("通过 Pi 先摘要再生成，且不向摘要请求重复发送完整工作稿", async () => {
+test("通过 Pi 先摘要再解析，且不向摘要请求重复发送完整工作稿", async () => {
   const calls: { prompt: string; maxOutput: number }[] = [];
   const fixture = createServer(async (request, response) => {
     const chunks = [];
@@ -77,7 +77,16 @@ test("通过 Pi 先摘要再生成，且不向摘要请求重复发送完整工�
     calls.push({ prompt, maxOutput: payload.max_tokens ?? payload.max_completion_tokens });
     const content = JSON.stringify(calls.length === 1
       ? { summary: "参考原文详细介绍了旅行与通勤需求。" }
-      : { message: "初稿已准备好。", patch: { title: "旅行和通勤", body: "旅行与通勤使用场景不同。", tags: ["旅行"] } });
+      : {
+        message: "参考结构已整理。",
+        analysis: [
+          { label: "标题结构", detail: "对比式切入" },
+          { label: "开篇钩子", detail: "点出高频场景" },
+          { label: "正文分段", detail: "按场景对比展开" },
+          { label: "结尾引导", detail: "引导评论补充" },
+          { label: "标签策略", detail: "覆盖场景与品类" },
+        ],
+      });
     const model = payload.model;
     const chunk = { id: "fixture", object: "chat.completion.chunk", created: 1, model };
     response.writeHead(200, { "content-type": "text/event-stream" });
@@ -89,13 +98,9 @@ test("通过 Pi 先摘要再生成，且不向摘要请求重复发送完整工�
     fixture.listen(0, "127.0.0.1", resolve);
   });
   try {
-    const result = await generate("generate", {
+    const result = await generate("analyze", {
       draft: { ...emptyDraft, title: "我的背包", body: required.draft,
         settings: { ...emptyDraft.settings, topic: "旅行包", facts: required.facts, reference: "旅行与通勤的参考信息。".repeat(450) } },
-      attachments: [], history: [
-        { request: "必须使用用户提供的事实。", response: "已记下。" },
-        { request: "写常见背包场景。", response: "可以。" },
-      ],
     }, required.request, {
       provider: "openai-compatible", apiKey: "fixture-key", baseUrl: "http://127.0.0.1:" + (fixture.address() as AddressInfo).port + "/v1",
       modelId: "context-test", contextWindow: 4096,
@@ -108,7 +113,6 @@ test("通过 Pi 先摘要再生成，且不向摘要请求重复发送完整工�
     const generated = JSON.parse(calls[1].prompt.split("\n").at(-1) ?? "");
     assert.equal(generated.input.draft.body, required.draft);
     assert.equal(generated.prompt, required.request);
-    assert.deepEqual(generated.input.confirmedRequirements, ["必须使用用户提供的事实。"]);
     assert.equal(generated.input.draft.settings.facts, required.facts);
     assert.equal(generated.supportingMaterialSummary, "参考原文详细介绍了旅行与通勤需求。");
   } finally {

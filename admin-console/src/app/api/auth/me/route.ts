@@ -1,6 +1,3 @@
-import { forward } from "@/lib/upstream";
+import { service } from "@/lib/creation-service";
 
-/** GET /api/auth/me：当前登录用户，没登录时原项目回 401 */
-export function GET(request: Request) {
-  return forward(request, "/api/auth/me");
-}
+export const GET = (request: Request) => service(request, "/v1/auth/admin-me");

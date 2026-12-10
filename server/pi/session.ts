@@ -14,22 +14,28 @@ import {
   type AgentSessionRuntime,
   type AgentSessionServices,
   type CreateAgentSessionRuntimeFactory,
-  type SessionTreeNode,
 } from "@earendil-works/pi-coding-agent";
 import type { ThinkingLevel } from "@earendil-works/pi-agent-core";
 import { env } from "../config.js";
 import { draftPaths, ensureWorkspace, listWorkspace, workspaceBrief } from "./workspace.js";
 import type { PiEventLog } from "./events.js";
-import { createUiContext, type AskQuestionItem, type AskUserAnswer, type UiBridge, type UiRequest } from "./ui.js";
+import { createUiContext, type AskQuestionItem, type AskUserAnswer, type UiAnswer, type UiBridge, type UiRequest } from "./ui.js";
 import { createStarExtension, starSystemPrompt, type StarBridge } from "./star-extension.js";
 import { createGuardExtension } from "./guard.js";
-import { readSessionJsonl, renderSessionHtml, writeImport } from "./transfer.js";
 import type { PiTurnContext } from "./turn.js";
-import { mediaArtifact, projectEvent, projectMessages, trimPayload } from "./presentation.js";
+import { mediaArtifact, projectEvent, projectMessages } from "./presentation.js";
 
 const PAGE_SIZE = 60;
 type RequestStatus = "running" | "waiting" | "succeeded" | "failed" | "cancelled";
-export type RequestOutcome = { requestId: string; sessionId: string; status: RequestStatus; error?: string };
+const terminalRequestStatuses = new Set<RequestStatus>(["succeeded", "failed", "cancelled"]);
+type RequestUsage = { inputTokens: number; outputTokens: number; provider: string };
+export type RequestOutcome = Partial<RequestUsage> & {
+  requestId: string;
+  sessionId: string;
+  status: RequestStatus;
+  error?: string;
+  successfulOutput?: boolean;
+};
 type PromptInput = {
   text: string;
   mode: "send" | "steer" | "followUp";
@@ -37,7 +43,14 @@ type PromptInput = {
   sessionId?: string;
   turn?: PiTurnContext;
 };
-type ActiveRequest = PromptInput & { sessionId: string; stopReason?: string; error?: string; delivered: boolean };
+type ActiveRequest = PromptInput & {
+  sessionId: string;
+  stopReason?: string;
+  error?: string;
+  delivered: boolean;
+  successfulOutput?: boolean;
+  usage?: RequestUsage;
+};
 
 function unavailable(message: string, statusCode = 409, code = "SESSION_MISMATCH") {
   return Object.assign(new Error(message), { statusCode, code });
@@ -114,8 +127,8 @@ async function persistEmptySession(manager: SessionManager) {
 }
 
 export class PiSessionBusy extends Error {
-  constructor(readonly kind: "streaming" | "handoff") {
-    super(kind === "handoff" ? "会话正在移交给网页终端" : "会话正在执行，请先停止或选择插话/追加");
+  constructor(readonly kind: "streaming") {
+    super("会话正在执行，请先停止或选择插话/追加");
   }
 }
 
@@ -135,7 +148,6 @@ export class DraftSession {
   private ui?: UiBridge;
   private state: { steering: string[]; followUp: string[] } = { steering: [], followUp: [] };
   private modelOverride?: { provider: string; id: string };
-  private handoff = false;
   private revoked = false;
   private lastFile: string | null = null;
   /** 并发 open 单飞锁，避免 React 严格模式/双请求同时为同一草稿新建两份空白会话。 */
@@ -189,6 +201,7 @@ export class DraftSession {
             createStarExtension({
               ...this.options.bridge,
               askUser: (payload, signal) => this.askUser(payload, signal),
+              confirmPlan: async (payload, signal) => this.ui?.confirmPlan(payload, signal) ?? null,
               currentTurn: () => this.activeRequest?.turn
                 ? { ...this.activeRequest.turn, requestId: this.activeRequest.requestId, sessionId: this.activeRequest.sessionId }
                 : undefined,
@@ -231,8 +244,6 @@ export class DraftSession {
   }
 
   private async openInternal(sessionFile?: string | null, sessionId?: string) {
-    if (this.handoff) throw new PiSessionBusy("handoff");
-    this.handoff = false;
     const paths = await ensureWorkspace(this.options.draftId);
     const agentDir = this.options.agentDir || getAgentDir();
     const target = sessionFile
@@ -257,6 +268,12 @@ export class DraftSession {
     this.services = this.runtime.services;
     this.lastFile = this.runtime.session.sessionFile ?? this.lastFile;
     await this.attach();
+    for (const { data } of this.options.log.pendingRequestOutcomes()) {
+      if (typeof data.requestId === "string" && typeof data.sessionId === "string" &&
+          terminalRequestStatuses.has(data.status as RequestStatus)) {
+        this.persistOutcome(data as RequestOutcome);
+      }
+    }
     for (const { data } of this.options.log.unfinishedRequests()) {
       if (typeof data.requestId === "string" && typeof data.sessionId === "string") {
         this.report({ requestId: data.requestId, sessionId: data.sessionId, status: "failed", error: "运行器中断，原请求已结束，请重新提交" });
@@ -320,8 +337,19 @@ export class DraftSession {
       }
     }
     if (type === "message_end" && event.message.role === "assistant" && this.activeRequest) {
-      this.activeRequest.stopReason = event.message.stopReason;
-      this.activeRequest.error = event.message.errorMessage;
+      const request = this.activeRequest;
+      request.stopReason = event.message.stopReason;
+      request.error = event.message.errorMessage;
+      if (event.message.content.some((part) => part.type === "toolCall" || (part.type === "text" && Boolean(part.text.trim())))) {
+        request.successfulOutput = true;
+      }
+      const { input, output, cacheRead, cacheWrite } = event.message.usage;
+      const previous = request.usage;
+      request.usage = {
+        provider: event.message.provider,
+        inputTokens: Math.min(2_147_483_647, (previous?.inputTokens ?? 0) + input + cacheRead + cacheWrite),
+        outputTokens: Math.min(2_147_483_647, (previous?.outputTokens ?? 0) + output),
+      };
     }
     const artifact = type === "tool_execution_end" && !event.isError
       ? mediaArtifact(event.toolCallId, event.toolName, event.result)
@@ -357,7 +385,6 @@ export class DraftSession {
       compacting: Boolean(session?.isCompacting),
       steering: this.state.steering,
       followUp: this.state.followUp,
-      handoff: this.handoff,
       readiness: this.readiness(),
       pendingUi: this.ui?.pendingCount() ?? 0,
       pendingRequests: this.ui?.pendingRequests() ?? [],
@@ -431,14 +458,23 @@ export class DraftSession {
 
   private report(outcome: RequestOutcome) {
     const previous = this.options.log.request(outcome.requestId)?.data;
-    if (previous?.status === outcome.status || ["succeeded", "failed", "cancelled"].includes(String(previous?.status))) return;
-    this.options.log.append("request", outcome);
+    if (previous?.status === outcome.status || terminalRequestStatuses.has(previous?.status as RequestStatus)) return;
+    const settlementTracked = terminalRequestStatuses.has(outcome.status);
+    this.options.log.append("request", { ...outcome, ...(settlementTracked ? { settlementTracked } : {}) });
+    this.persistOutcome(outcome);
+  }
+
+  private persistOutcome(outcome: RequestOutcome) {
     if (!this.options.reportOutcome) return;
     const persist = this.options.reportOutcome;
     const write = (this.outcomeWrites.get(outcome.requestId) ?? Promise.resolve()).then(async () => {
       for (let attempt = 0; attempt < 3; attempt++) {
         try {
+          if (terminalRequestStatuses.has(outcome.status)) await this.options.log.flush();
           await persist(outcome);
+          if (terminalRequestStatuses.has(outcome.status)) {
+            this.options.log.append("request_written", { requestId: outcome.requestId });
+          }
           return;
         } catch {
           if (attempt < 2) await new Promise((resolve) => setTimeout(resolve, 250 * (attempt + 1)));
@@ -456,7 +492,12 @@ export class DraftSession {
     const result = status ?? (request.stopReason === "aborted" ? "cancelled" :
       request.stopReason === "error" || request.stopReason === "length" ? "failed" : "succeeded");
     const detail = error ?? request.error ?? (request.stopReason === "length" ? "模型输出未完成，已达到长度限制" : undefined);
-    this.report({ requestId: request.requestId, sessionId: request.sessionId, status: result, ...(detail ? { error: detail.slice(0, 500) } : {}) });
+    this.report({
+      requestId: request.requestId, sessionId: request.sessionId, status: result,
+      successfulOutput: Boolean(request.successfulOutput),
+      ...request.usage,
+      ...(detail ? { error: detail.slice(0, 500) } : {}),
+    });
   }
 
   assertSession(sessionId?: string) {
@@ -466,7 +507,6 @@ export class DraftSession {
   async prompt(input: PromptInput) {
     const session = this.session;
     if (!session) throw new Error("会话尚未打开");
-    if (this.handoff) throw new PiSessionBusy("handoff");
     this.assertSession(input.sessionId);
     const sessionId = session.sessionManager.getSessionId();
     const previous = this.options.log.request(input.requestId)?.data;
@@ -541,7 +581,7 @@ export class DraftSession {
 
   async answer(
     id: string,
-    payload: { value?: string; confirmed?: boolean; cancelled?: boolean; answers?: Record<string, string | string[]>; useRecommended?: boolean },
+    payload: UiAnswer,
   ) {
     if (!this.ui?.respond(id, payload)) throw unavailable("这个操作已经结束，无需再回应", 409, "UI_REQUEST_SETTLED");
     this.options.log.append("state", this.liveState());
@@ -620,12 +660,6 @@ export class DraftSession {
     }));
   }
 
-  async tree() {
-    const manager = this.session?.sessionManager;
-    if (!manager) return { leafId: null, nodes: [] as SessionTreeNode[], sessions: await this.sessions() };
-    return { leafId: manager.getLeafId(), nodes: trimPayload(manager.getTree()) as SessionTreeNode[], sessions: await this.sessions() };
-  }
-
   async clone(label?: string) {
     const session = this.session;
     if (!session?.sessionFile) throw new Error("当前会话还没有可克隆的记录");
@@ -656,11 +690,18 @@ export class DraftSession {
     return this.snapshot();
   }
 
-  async switchSession(file: string, sessionId?: string) {
+  async switchSession(file: string | null, sessionId?: string) {
     if (!this.runtime) throw new Error("会话尚未打开");
     if (this.promptStarting || this.session?.isStreaming) throw new PiSessionBusy("streaming");
-    const owned = await ownedSessionFile(draftPaths(this.options.draftId), file, sessionId);
-    const result = await this.runtime.switchSession(owned);
+    const paths = draftPaths(this.options.draftId);
+    const owned = file ? await ownedSessionFile(paths, file, sessionId).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+      return null;
+    }) : null;
+    const recovered = !owned && sessionId ? (await this.sessions())?.find(({ id }) => id === sessionId) : undefined;
+    const target = owned ?? (recovered && await ownedSessionFile(paths, recovered.file, sessionId));
+    if (!target) throw unavailable("找不到这条对话的记录文件，无法切换", 404);
+    const result = await this.runtime.switchSession(target);
     if (result.cancelled) throw unavailable("切换会话已取消");
     return this.snapshot();
   }
@@ -696,79 +737,6 @@ export class DraftSession {
     return { state: this.snapshot(), sessions: await this.sessions() };
   }
 
-  /** 技能、提示模板与扩展清单，供网页命令面板使用。 */
-  palette() {
-    const loader = this.services?.resourceLoader;
-    const skills = loader?.getSkills().skills ?? [];
-    const prompts = loader?.getPrompts().prompts ?? [];
-    const extensions = loader?.getExtensions().extensions ?? [];
-    return {
-      skills: skills.map((skill) => ({ name: skill.name, description: skill.description, path: skill.filePath })),
-      prompts: prompts.map((prompt) => ({
-        name: prompt.name, description: prompt.description,
-        argumentHint: prompt.argumentHint ?? null, preview: prompt.content.slice(0, 160),
-      })),
-      extensions: extensions.map((extension) => ({
-        path: extension.path,
-        tools: Array.from(extension.tools.keys()),
-        commands: Array.from(extension.commands.keys()),
-        handlers: Array.from(extension.handlers.keys()),
-      })),
-    };
-  }
-
-  /** 重载技能、提示模板与扩展定义；已绑定的工具保持不变，下一次提问生效。 */
-  async reload() {
-    const loader = this.services?.resourceLoader;
-    if (!loader) throw new Error("会话尚未打开");
-    await loader.reload();
-    const counts = this.palette();
-    this.options.log.append("resources", { skills: counts.skills.length, prompts: counts.prompts.length, extensions: counts.extensions.length });
-    return counts;
-  }
-
-  async exportSession(format: "jsonl" | "html", meta: { title: string }) {
-    const file = this.session?.sessionFile ?? this.lastFile;
-    if (!file) throw new Error("当前会话还没有可导出的记录");
-    if (format === "jsonl") return { format, filename: `${meta.title || "pi-session"}-${Date.now()}.jsonl`, body: await readSessionJsonl(file) };
-    const html = renderSessionHtml((this.session?.messages ?? []) as never, {
-      draftId: this.options.draftId, title: meta.title || "Pi 会话",
-      sessionId: this.session?.sessionManager.getSessionId() ?? "", model: this.modelInfo()?.name ?? null,
-      exportedAt: new Date().toISOString(),
-    });
-    return { format, filename: `${meta.title || "pi-session"}-${Date.now()}.html`, body: html };
-  }
-
-  async importSession(content: string) {
-    if (!this.runtime) throw new Error("会话尚未打开");
-    if (this.promptStarting || this.session?.isStreaming) throw new PiSessionBusy("streaming");
-    const paths = draftPaths(this.options.draftId);
-    const written = await writeImport(paths.sessions, content);
-    await this.runtime.importFromJsonl(written.path, paths.workspace);
-    this.options.log.append("import", { sessionId: written.sessionId, sha256: written.sha256 });
-    return { ...this.snapshot(), importedFrom: written.sha256 };
-  }
-
-  /** 终端接管前调用：停止执行并让出会话文件。 */
-  async releaseForTerminal() {
-    const session = this.session;
-    if (session?.isStreaming) await session.abort().catch(() => undefined);
-    session?.clearQueue();
-    this.handoff = true;
-    this.ui?.cancelAll();
-    await this.runtime?.dispose().catch(() => undefined);
-    this.runtime = undefined;
-    this.unsubscribe?.();
-    this.options.log.append("handoff", { state: "terminal" });
-  }
-
-  async reclaimFromTerminal(sessionFile?: string | null) {
-    this.handoff = false;
-    await this.open(sessionFile ?? this.sessionFile);
-    this.options.log.append("handoff", { state: "web" });
-    return this.snapshot();
-  }
-
   async revoke() {
     this.revoked = true;
     this.ui?.cancelAll();
@@ -781,7 +749,7 @@ export class DraftSession {
   }
 
   get isOpen() {
-    return Boolean(this.runtime) && !this.handoff;
+    return Boolean(this.runtime);
   }
 
   get isRevoked() {

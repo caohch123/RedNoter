@@ -11,14 +11,12 @@
     "dev:api": "tsx server/api.ts",
     "dev:worker": "tsx server/worker.ts",
     "dev:pi": "tsx server/pi-runner.ts",
-    "dev:collector": "node tools/xhs-collector.mjs",
+    "dev:admin": "npm --prefix admin-console run dev",
+    "dev:site-admin": "npm --prefix admin run dev",
     "dev:web": "npm --prefix web run dev",
-    "dev:admin": "npm --prefix admin run dev",
     "typecheck": "tsc --noEmit && npm --prefix web run typecheck",
     "test:integration": "node --env-file-if-exists=.env tests/creation.mjs",
     "test:pi": "node --import tsx --test tests/pi-events.test.ts tests/pi-workspace.test.ts tests/pi-ui.test.ts tests/card-renderer.test.ts",
-    "test:models": "node --env-file-if-exists=.env tests/model-media.mjs",
-    "test:pi-e2e": "node tools/e2e/pi-browser.mjs",
     "test:pi-quality": "node tools/e2e/pi-quality.mjs",
     "dev": "node tools/dev.mjs"
   },
@@ -32,7 +30,6 @@
     "bullmq": "^5.0.0",
     "dotenv": "^17.0.0",
     "fastify": "^5.0.0",
-    "node-pty": "^1.1.0",
     "zod": "^4.0.0"
   },
   "devDependencies": {

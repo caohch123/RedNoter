@@ -10,6 +10,9 @@ const nextConfig: NextConfig = {
   devIndicators: false,
   cacheComponents: true,
   partialPrefetching: true,
+  experimental: {
+    proxyClientMaxBodySize: "55mb",
+  },
   turbopack: {
     root: fileURLToPath(new URL(".", import.meta.url)),
     rules: {

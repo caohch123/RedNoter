@@ -6,7 +6,6 @@ export const env = {
   port: Number(process.env.CREATION_PORT ?? 3002),
   host: process.env.CREATION_HOST ?? "127.0.0.1",
   appOrigin: process.env.APP_ORIGIN ?? "http://localhost:3000",
-  accountUrl: process.env.ACCOUNT_ME_URL ?? "http://localhost:3000/api/auth/me",
   redisUrl: process.env.REDIS_URL ?? "redis://127.0.0.1:6380",
   modelMode: process.env.MODEL_MODE ?? "demo",
   mediaMode: process.env.MEDIA_MODE ?? "local",
@@ -17,14 +16,12 @@ export const env = {
   piRunnerToken: process.env.PI_RUNNER_TOKEN ?? "",
   piRoot: process.env.PI_ROOT ?? ".creation-pi",
   piAgentDir: process.env.PI_AGENT_DIR ?? "",
-  /** 网页终端额外加载的扩展文件，逗号分隔；用来验证终端专属能力。 */
-  piTerminalExtensions: (process.env.PI_TERMINAL_EXTENSIONS ?? "").split(",").map((item) => item.trim()).filter(Boolean),
   /** 中栏 Pi 可用模型白名单（逗号分隔，格式 provider/id；留空则展示全部可用模型）。 */
   piAllowedModels: (process.env.PI_ALLOWED_MODELS ?? "").split(",").map((item) => item.trim()).filter(Boolean),
-  xhsCollectorPort: Number(process.env.XHS_COLLECTOR_PORT ?? 5557),
-  xhsCollectorUrl: (process.env.XHS_COLLECTOR_URL ?? `http://127.0.0.1:${process.env.XHS_COLLECTOR_PORT ?? 5557}`).replace(/\/$/, ""),
-  xhsCollectorToken: process.env.XHS_COLLECTOR_TOKEN ?? "",
-  xhsCollectorPython: process.env.XHS_COLLECTOR_PYTHON ?? "",
+  /** 允许直接访问 extension-capture 的 Chrome 扩展 ID 白名单（逗号分隔，留空时仅本地环境开放扩展调用）。 */
+  allowedExtensionIds: (process.env.ALLOWED_EXTENSION_IDS ?? "").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean),
+  extensionCaptureRateLimitPerMin: Math.max(1, Number(process.env.EXTENSION_CAPTURE_RATE_LIMIT_PER_MIN ?? 30) || 30),
+  maxTopicsPerOwner: Math.max(1, Number(process.env.MAX_TOPICS_PER_OWNER ?? 2000) || 2000),
 };
 
 export function required(name: string) {

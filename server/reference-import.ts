@@ -1,6 +1,8 @@
+import { settleRunCredits } from "./credits.js";
 import { createHash, randomUUID } from "node:crypto";
 import { db } from "./config.js";
 import { jobInputSchema, type DraftData, type RunInput } from "./domain.js";
+import { parseStoredMediaRefs } from "./library-media.js";
 import { deleteMedia, imageType, mediaBytes, storeMedia } from "./media.js";
 import { generate } from "./model.js";
 import { credentials, hasMasterKey, latest } from "./model-settings.js";
@@ -163,7 +165,16 @@ async function importSingleXhsImage(
     }
   }
 
-  const { bytes } = await fetchXhsMediaImage(img.url, img.sig, 5 * 1024 * 1024);
+  let bytes: Buffer;
+  const localTopicMatch = img.url.match(/^\/api\/v1\/creation\/topics\/items\/([0-9a-f-]{36})\/media\/(\d+)$/i);
+  if (localTopicMatch) {
+    const topic = await db.topicItem.findFirst({ where: { id: localTopicMatch[1], ownerId: draft.ownerId } });
+    const ref = topic ? parseStoredMediaRefs(topic.mediaRefs)[Number(localTopicMatch[2])] : undefined;
+    if (!ref) throw new Error("追踪笔记本地图片不存在");
+    bytes = await mediaBytes(ref.objectKey);
+  } else {
+    ({ bytes } = await fetchXhsMediaImage(img.url, img.sig, 5 * 1024 * 1024));
+  }
   const mime = imageType(bytes);
   if (!mime) throw new Error("仅支持导入 JPG、PNG、WebP 格式图片");
   const ext = mime === "image/png" ? "png" : mime === "image/webp" ? "webp" : "jpg";
@@ -284,8 +295,11 @@ export async function executeAnalyzeRun(run: {
     } : {}),
   };
 
-  await db.run.updateMany({
-    where: { id: run.id, status: "running" },
-    data: { status: "succeeded", result: finalResult, error: null },
+  await db.$transaction(async (tx) => {
+    const updated = await tx.run.updateMany({
+      where: { id: run.id, status: "running", draft: { deletedAt: null, restoredRevision: { lte: run.baseRevision } } },
+      data: { status: "succeeded", result: finalResult, error: null },
+    });
+    if (updated.count) await settleRunCredits(tx, run.id, Boolean(resolvedProfile && result.analysis?.length), { provider: resolvedProfile?.provider });
   });
 }

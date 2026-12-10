@@ -1,6 +1,4 @@
-import { forward } from "@/lib/upstream";
+import { service } from "@/lib/creation-service";
 
-/** GET /api/admin/users：注册用户列表仍然来自原项目的用户库 */
-export function GET(request: Request) {
-  return forward(request, "/api/admin/users");
-}
+const users = (request: Request) => service(request, "/v1/operations/users", true);
+export { users as GET, users as POST, users as PATCH, users as DELETE };

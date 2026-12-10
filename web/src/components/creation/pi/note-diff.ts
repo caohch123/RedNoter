@@ -142,6 +142,10 @@ export type MediaBatchItem = {
   runId: string;
   url: string;
   label: string;
+  mediaType?: "image" | "video";
+  ratio?: "3:4" | "9:16" | "1:1" | "16:9";
+  duration?: 5 | 10;
+  mode?: "textToVideo" | "imageToVideo";
   status?: "queued" | "succeeded" | "failed";
 };
 
@@ -165,11 +169,16 @@ export function parseMediaBatchOutput(text: string, fallbackKey: string): MediaB
       if (!raw || typeof raw !== "object") continue;
       const obj = raw as Record<string, unknown>;
       if (typeof obj.mediaId !== "string" || typeof obj.runId !== "string" || typeof obj.url !== "string") continue;
+      const mediaType = obj.mediaType === "video" || obj.mediaType === "image" ? obj.mediaType : undefined;
       items.push({
         mediaId: obj.mediaId,
         runId: obj.runId,
         url: obj.url,
-        label: typeof obj.label === "string" && obj.label.trim() ? obj.label : "配图",
+        label: typeof obj.label === "string" && obj.label.trim() ? obj.label : (mediaType === "video" ? "AI 视频" : "配图"),
+        mediaType,
+        ratio: obj.ratio === "3:4" || obj.ratio === "9:16" || obj.ratio === "1:1" || obj.ratio === "16:9" ? obj.ratio : undefined,
+        duration: obj.duration === 5 || obj.duration === 10 ? obj.duration : undefined,
+        mode: obj.mode === "textToVideo" || obj.mode === "imageToVideo" ? obj.mode : undefined,
         status: obj.status === "queued" || obj.status === "succeeded" || obj.status === "failed" ? obj.status : undefined,
       });
     }
@@ -188,7 +197,9 @@ export function extractMediaBatches(messages: PiMessage[]): MediaBatch[] {
     const msg = messages[i];
     if (msg.role !== "toolResult") continue;
     const toolResult = msg as { toolName?: string; content?: { text?: string }[]; isError?: boolean };
-    if ((toolResult.toolName !== "star_render_cards" && toolResult.toolName !== "star_generate_images") || toolResult.isError) {
+    if ((toolResult.toolName !== "star_render_cards"
+      && toolResult.toolName !== "star_generate_images"
+      && toolResult.toolName !== "star_generate_video") || toolResult.isError) {
       continue;
     }
     const text = (toolResult.content ?? []).map((part) => part.text ?? "").join("");

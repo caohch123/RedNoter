@@ -1,20 +1,21 @@
+import "@fontsource-variable/newsreader/opsz.css";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
-import { HandTick } from "@/components/ui/HandMarks";
-import { LeafShadow } from "@/components/ui/LeafShadow";
-import { Logo, StarMark } from "@/components/ui/Logo";
+import { HandTick } from "@/components/marketing/ui/HandMarks";
+import { LeafShadow } from "@/components/marketing/ui/LeafShadow";
+import { Logo, StarMark } from "@/components/marketing/ui/Logo";
 import { AuthForm, type AuthMode } from "./AuthForm";
 
 const VALUES = [
   { title: "原创 / 仿写双模式", desc: "配置参数直接生成，或拆解高收藏笔记后改写。" },
-  { title: "话题追踪 + 素材库", desc: "热门话题持续汇入，好内容按话题分组收好。" },
+  { title: "话题追踪 + 素材库", desc: "用浏览器扩展收录笔记，把参考资料带进创作。" },
   { title: "发布管理", desc: "草稿箱、待发布、已发布，进度一目了然。" },
 ];
 
 /** 登录 / 注册页：左侧表单，右侧产品价值 */
 export function AuthShell({ mode }: { mode: AuthMode }) {
   return (
-    <div className="grid min-h-screen bg-paper lg:grid-cols-2">
+    <div className="officialSite grid min-h-screen bg-paper lg:grid-cols-2">
       <main className="flex min-h-screen flex-col">
         <div className="flex items-center justify-between px-5 py-4 sm:px-8">
           <Logo />

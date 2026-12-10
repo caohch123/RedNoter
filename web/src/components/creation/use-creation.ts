@@ -2,9 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiError } from "@/lib/api/client";
-import { rewriteSourceKey } from "@/lib/collections";
 import { useCurrentUser } from "@/components/workspace/CurrentUser";
-import { active, creation, isMedia, mediaProposals, type Attachment, type BriefKind, type Checks, type ConfirmMedia, type CreationConfig, type Data, type Draft, type DraftRevision, type Kind, type MediaBrief, type MediaRequest, type Planning, type Run, type Summary, type WorkspaceSelection } from "@/lib/api/creation";
+import { active, creation, type Checks, type CreationConfig, type Data, type Draft, type ImportMaterialInput, type ImportMaterialIntent, type ImportMaterialResult, type Reference, type Run, type Summary } from "@/lib/api/creation";
 
 function message(error: unknown) {
   return error instanceof Error ? error.message : "操作暂未完成，请重试";
@@ -25,14 +24,13 @@ function updateBuffer(id: string, value?: WorkingBuffer) {
   } catch { /* The synchronized working copy remains available. */ }
 }
 
-export type Activity = { prompt: string; label: string; failure?: string; retry?: () => void };
+export type LinkedLibrarySource = { draftId: string; reference: Reference; intent: ImportMaterialIntent };
+
+const importIntents: readonly ImportMaterialIntent[] = ["rewrite_reference", "original_facts", "cover_image", "gallery_image", "workspace_reference"];
 
 const activePollInterval = 2_000;
 const idlePollInterval = 12_000;
-
-function briefIdentity(brief: MediaBrief | null) {
-  return brief ? [brief.id, brief.version, brief.runId ?? ""].join(":") : null;
-}
+const mediaKinds = new Set<string>(["cover", "image", "textToVideo", "imageToVideo"]);
 
 export function useCreation() {
   const user = useCurrentUser();
@@ -46,21 +44,16 @@ export function useCreation() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [editLocked, setEditLocked] = useState(false);
   const [runs, setRuns] = useState<Run[]>([]);
-  const [brief, setBrief] = useState<MediaBrief | null>(null);
-  const [blockedCover, setBlockedCover] = useState<string | null>(null);
-  const [planning, setPlanning] = useState<Planning | null>(null);
-  const [mediaOpen, setMediaOpen] = useState(false);
-  const [viewedPreparation, setViewedPreparation] = useState<string | null>(null);
-  const [switchRequest, setSwitchRequest] = useState<{ kind: BriefKind; message?: string } | null>(null);
-  const [activity, setActivity] = useState<Activity | null>(null);
   const [list, setList] = useState<Summary[]>([]);
+  const [loadedListQuery, setLoadedListQuery] = useState<string | null>(null);
   const [cursor, setCursor] = useState<string | null>(null);
   const [listBusy, setListBusy] = useState(false);
-  const [listError, setListError] = useState("");
   const listQuery = useRef("");
   const listRequest = useRef(0);
   const [config, setConfig] = useState<CreationConfig | null>(null);
   const [loading, setLoading] = useState(true);
+  const [openPrefilledBrief, setOpenPrefilledBrief] = useState(false);
+  const [linkedLibrarySource, setLinkedLibrarySource] = useState<LinkedLibrarySource | null>(null);
   const [busy, setBusy] = useState(false);
   const [state, setState] = useState("已保存");
   const [error, setError] = useState("");
@@ -68,7 +61,6 @@ export function useCreation() {
   const [conflictNumber, setConflictNumber] = useState(0);
   const [finalId, setFinalId] = useState<string | null>(null);
   const [review, setReview] = useState<Checks | null>(null);
-  const [pollWarning, setPollWarning] = useState(false);
   const [workspaceStatus, setWorkspaceStatus] = useState<{ id: string; version: number }>();
 
   const showDraft = useCallback((value: Draft) => {
@@ -81,7 +73,7 @@ export function useCreation() {
     setConflict(value);
   }, []);
   const choose = useCallback(async (id?: string, name?: string, recover = false) => {
-    const opened = id ? await creation.detail(id) : { ...await creation.create(name), runs: [], finalizationId: null, brief: null, planning: null };
+    const opened = id ? await creation.detail(id) : { ...await creation.create(name), runs: [], finalizationId: null };
     const buffer = id && recover ? readBuffer(id) : null;
     const hasBuffer = Boolean(buffer && (buffer.name !== opened.name || JSON.stringify(buffer.data) !== JSON.stringify(opened.data)));
     const differentRevision = Boolean(buffer && buffer.revision !== opened.revision);
@@ -90,18 +82,10 @@ export function useCreation() {
     cleanName.current = opened.name;
     if (!hasBuffer) updateBuffer(opened.id);
     setRuns(opened.runs);
-    setBrief(opened.brief);
-    setBlockedCover(null);
-    setPlanning(opened.planning);
-    setMediaOpen(false);
-    setViewedPreparation(null);
-    setSwitchRequest(null);
-    setActivity(null);
     setFinalId(hasBuffer ? null : opened.finalizationId);
     markConflict(hasBuffer && differentRevision);
     setState(hasBuffer ? differentRevision ? "未保存" : "待保存" : "已保存");
     setReview(null);
-    setPollWarning(false);
     const url = new URL(window.location.href);
     url.searchParams.set("draft", opened.id);
     window.history.replaceState(null, "", url);
@@ -115,7 +99,6 @@ export function useCreation() {
     listQuery.current = query;
     const id = ++listRequest.current;
     if (!options?.silent) setListBusy(true);
-    setListError("");
     try {
       const response = await creation.list(query, after);
       if (id === listRequest.current) {
@@ -123,19 +106,13 @@ export function useCreation() {
           ? [...previous, ...response.items.filter((item) => !previous.some((entry) => entry.id === item.id))]
           : response.items);
         setCursor(response.nextCursor);
+        setLoadedListQuery(query);
       }
       return response;
-    } catch (cause) {
-      if (id === listRequest.current) {
-        if (!after) {
-          setList([]);
-          setCursor(null);
-        }
-        setListError(message(cause));
-      }
+    } catch {
       return { items: [], nextCursor: null };
     } finally {
-      if (id === listRequest.current && !options?.silent) setListBusy(false);
+      if (id === listRequest.current) setListBusy(false);
     }
   }, []);
 
@@ -150,13 +127,34 @@ export function useCreation() {
       const topic = params.get("topic");
       const ref = params.get("ref");
       const asset = params.get("asset");
-      let libraryReference = "";
-      if (params.get("source") === "library") {
-        try { libraryReference = (sessionStorage.getItem(rewriteSourceKey) ?? "").trim().slice(0, 8000); }
-        catch { /* The working copy is still available if storage is blocked. */ }
+      const materialId = params.get("materialId");
+      const topicItemId = params.get("topicItemId");
+      const sourceId = materialId ?? topicItemId;
+      const rawIntent = params.get("intent") as ImportMaterialIntent | null;
+      const mode = params.get("mode") === "original" ? "original" : "rewrite";
+      const intent = rawIntent && importIntents.includes(rawIntent) ? rawIntent : mode === "original" ? "original_facts" : "rewrite_reference";
+      const wantsBrief = intent === "rewrite_reference" || intent === "original_facts";
+      const withoutSourceParams = () => {
+        const url = new URL(window.location.href);
+        for (const key of ["topicItemId", "materialId", "mode", "intent"]) url.searchParams.delete(key);
+        window.history.replaceState(null, "", url);
+      };
+      let sourceError = "";
+      if (sourceId && !id) {
+        try {
+          if (sourceId === "undefined" || !/^[\da-f-]{36}$/i.test(sourceId)) throw new Error("来源链接无效，请从话题追踪或素材库重新打开。");
+          const result = await creation.createFromSource({ materialId: materialId ?? undefined, topicItemId: topicItemId ?? undefined, mode, intent });
+          await choose(result.draft.id);
+          withoutSourceParams();
+          setOpenPrefilledBrief(wantsBrief);
+          return;
+        } catch (cause) {
+          sourceError = message(cause);
+          withoutSourceParams();
+        }
       }
-      const rewrite = params.get("mode") === "rewrite" || Boolean(ref || libraryReference);
-      const prefilled = Boolean(libraryReference) || (!id && Boolean(topic || ref || asset || rewrite));
+      const rewrite = params.get("mode") === "rewrite" || Boolean(ref);
+      const prefilled = !id && Boolean(topic || ref || asset || rewrite);
       let recent: string | null = null;
       if (recentKey) {
         try { recent = localStorage.getItem(recentKey); } catch { /* Fall back to the library. */ }
@@ -171,16 +169,6 @@ export function useCreation() {
         const data = { ...opened.data, settings: { ...opened.data.settings } };
         if (topic) data.settings.topic = topic.slice(0, 200);
         if (rewrite) data.settings.mode = "rewrite";
-        if (libraryReference) {
-          Object.assign(data.settings, {
-            source: "paste",
-            reference: libraryReference,
-            referenceId: null,
-            referenceTitle: "",
-            referenceTags: [],
-            referenceMeta: null,
-          });
-        }
         if (ref) {
           try {
             const item = await creation.reference(ref);
@@ -197,12 +185,7 @@ export function useCreation() {
         const saved = await creation.save({ ...opened, data });
         cleanData.current = saved.data;
         showDraft(saved);
-        if (libraryReference) {
-          const url = new URL(window.location.href);
-          url.searchParams.delete("source");
-          window.history.replaceState(null, "", url);
-          try { sessionStorage.removeItem(rewriteSourceKey); } catch { /* The draft already contains the source. */ }
-        }
+        setOpenPrefilledBrief(Boolean(topic || ref || asset));
         if (ref && data.settings.reference && config.active.text) {
           try {
             const run = await creation.submit(saved, "analyze");
@@ -211,6 +194,23 @@ export function useCreation() {
         }
         if (issues.length) setError(issues.join(" "));
       }
+      if (id && params.get("brief") === "1") {
+        const url = new URL(window.location.href);
+        url.searchParams.delete("brief");
+        window.history.replaceState(null, "", url);
+        setOpenPrefilledBrief(true);
+      }
+      if (id && sourceId) {
+        withoutSourceParams();
+        try {
+          if (!/^[\da-f-]{36}$/i.test(sourceId)) throw new Error("来源链接无效，请从话题追踪或素材库重新打开。");
+          if (opened.id !== id) throw new Error("找不到该工作稿，请从笔记中重新选择引用。");
+          const reference = await creation.reference(sourceId);
+          if (reference.origin !== (materialId ? "material" : "topic")) throw new Error("找不到与链接匹配的来源。");
+          setLinkedLibrarySource({ draftId: opened.id, reference, intent });
+        } catch (cause) { sourceError = message(cause); }
+      }
+      if (sourceError) setError(sourceError);
     } catch (cause) {
       setError(message(cause));
     } finally {
@@ -272,13 +272,13 @@ export function useCreation() {
   }, [dirty, draft]);
 
   const draftId = draft?.id;
-  const pollState = useRef<{ draftId?: string; runs: Run[]; brief: MediaBrief | null; planning: Planning | null }>(null);
+  const pollState = useRef<{ draftId?: string; runs: Run[] }>(null);
   const pollOnStart = useRef<(() => void) | null>(null);
   useEffect(() => {
     const previous = pollState.current;
-    pollState.current = { draftId, runs, brief, planning };
+    pollState.current = { draftId, runs };
     if (previous?.draftId === draftId && !previous?.runs.some(active) && runs.some(active)) pollOnStart.current?.();
-  }, [draftId, runs, brief, planning]);
+  }, [draftId, runs]);
 
   useEffect(() => {
     if (!draftId) return;
@@ -338,14 +338,9 @@ export function useCreation() {
         }
         const localRuns = new Map(known.runs.map((run) => [run.id, run]));
         const needsDetail = batch.revision > Math.max(value.revision, observedRevision) ||
-          batch.briefVersion !== briefIdentity(known.brief) ||
-          Boolean(batch.briefStale) !== Boolean(known.brief?.stale) ||
-          batch.planningVersion !== (known.planning?.version ?? null) ||
           batch.runs.some((run) => {
             const local = localRuns.get(run.id);
             if (!local || run.archived !== Boolean(local.archived)) return true;
-            if (JSON.stringify(run.toolProgress ?? []) !== JSON.stringify(local.toolProgress ?? [])) return true;
-            if (run.status === "awaiting-writeback" && local.status !== run.status) return true;
             return !active(run) && (run.status !== local.status ||
               Boolean(local.updatedAt && local.updatedAt !== run.updatedAt));
           });
@@ -359,8 +354,6 @@ export function useCreation() {
             return;
           }
           observedRevision = Math.max(observedRevision, detail.revision);
-          setBrief(detail.brief);
-          setPlanning(detail.planning);
           if (detail.revision > latest.revision) {
             if (latest.data === cleanData.current && latest.name === cleanName.current) {
               cleanData.current = detail.data;
@@ -390,12 +383,10 @@ export function useCreation() {
           }
         }
         failures = 0;
-        setPollWarning(false);
       } catch {
         if (!request.signal.aborted) {
           failures += 1;
           next = Math.min(30_000, activePollInterval * 2 ** Math.min(failures, 4));
-          setPollWarning(true);
         }
       } finally {
         if (pendingRequest === request) {
@@ -430,46 +421,10 @@ export function useCreation() {
     setFinalId(null);
     setReview(null);
   }, [showDraft]);
-  const attempted = useRef(new Set<string>());
-  const openProposal = useCallback(async (run: Run, proposalId: string, revision: number) => {
-    const result = await creation.mediaProposal(run.id, proposalId, revision);
-    if (result.submitted || !result.brief) return;
-    setBrief(result.brief);
-    setBlockedCover(result.blocked ? run.id : null);
-    if (!result.blocked) {
-      setSwitchRequest(null);
-      setMediaOpen(true);
-    }
-  }, []);
-  useEffect(() => {
-    const latest = runs.findLast((run) => !run.archived && ["revise", "generate"].includes(run.kind));
-    if (!latest || latest.status !== "succeeded" || latest.undone || (latest.result?.patch && latest.appliedRevision === null) ||
-      busy || conflict || locked.current || attempted.current.has(latest.id)) return;
-    const proposal = mediaProposals(latest).find((item) => item.source === "requested");
-    const value = current.current;
-    if (!proposal || !value || value.data !== cleanData.current || value.name !== cleanName.current ||
-      runs.some((item) => item.id === proposal.id)) return;
-    const dismissed = "zhaixing:media-seen:" + latest.id;
-    const timer = window.setTimeout(() => {
-      const verified = current.current;
-      if (locked.current || verified !== value || conflicted.current) return;
-      attempted.current.add(latest.id);
-      try {
-        if (sessionStorage.getItem(dismissed)) return;
-        sessionStorage.setItem(dismissed, "1");
-      } catch { /* The in-memory guard still applies. */ }
-      locked.current = true;
-      setBusy(true);
-      void openProposal(latest, proposal.id, value.revision).catch((cause) => setError(message(cause)))
-        .finally(() => { locked.current = false; setBusy(false); });
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [runs, busy, conflict, draft, openProposal]);
 
   function edit(change: Partial<Data> | ((data: Data) => Partial<Data>)) {
     const value = current.current;
     if (!value || locked.current) return;
-    setViewedPreparation(null);
     const patch = typeof change === "function" ? change(value.data) : change;
     const next = { ...value, data: { ...value.data, ...patch } };
     updateBuffer(next.id, next);
@@ -488,7 +443,7 @@ export function useCreation() {
     if (!conflicted.current) setState("待保存");
   }
 
-  async function action(task: () => Promise<void>, options?: { silent?: boolean }) {
+  async function action(task: () => Promise<void>, options?: { silent?: boolean; showConflictReason?: boolean }) {
     if (locked.current) return false;
     locked.current = true;
     const silent = Boolean(options?.silent);
@@ -500,7 +455,7 @@ export function useCreation() {
       return true;
     } catch (cause) {
       const failure = cause instanceof ApiError && cause.code === "REVISION_CONFLICT";
-      setError(failure ? conflicted.current ? "草稿再次更新，请重新选择如何处理。"
+      setError(failure && !options?.showConflictReason ? conflicted.current ? "草稿再次更新，请重新选择如何处理。"
         : "当前内容已更新，请重新打开草稿后重试。" : message(cause));
       return false;
     } finally {
@@ -516,6 +471,33 @@ export function useCreation() {
       if ("id" in target) await choose(target.id, undefined, true);
       else await choose(undefined, target.name);
     });
+  }
+
+  async function importLibrarySource(input: ImportMaterialInput) {
+    let result: ImportMaterialResult | undefined;
+    let failure: unknown;
+    const completed = await action(async () => {
+      try {
+        const working = await flush();
+        if (!working) throw new Error("请先处理工作稿的保存冲突，再引用素材。");
+        const imported = await creation.importMaterial(working.id, { ...input, revision: working.revision });
+        if (input.intent !== "workspace_reference") {
+          cleanData.current = imported.draft.data;
+          cleanName.current = imported.draft.name;
+          showDraft(imported.draft);
+          updateBuffer(working.id);
+          setState("已保存");
+          setFinalId(null);
+          setReview(null);
+        }
+        result = imported;
+      } catch (cause) {
+        failure = cause;
+        throw cause;
+      }
+    });
+    if (!completed || !result) throw failure ?? new Error("工作稿正在处理，请稍后重试。");
+    return result;
   }
   const restoreSnapshot = () => action(async () => {
     if (saving.current) await saving.current;
@@ -537,81 +519,33 @@ export function useCreation() {
     markConflict(false);
   });
 
-  function track(
-    prompt: string,
-    task: (value: DraftRevision, stage: (label: string) => void) => Promise<void>,
-    delivered?: () => void,
-    options?: { silent?: boolean },
-  ) {
+  async function submitAnalyze(prompt?: string) {
     const draftId = current.current?.id;
-    let submitted: DraftRevision | undefined;
-    const stage = (label: string) => {
-      if (!options?.silent) setActivity({ prompt, label });
-    };
-    const retry = () => { void send(); };
-    async function send() {
-      if (locked.current || !draftId || current.current?.id !== draftId) return false;
-      stage("正在发送…");
-      let failure = "";
-      let canRetry = true;
-      const sent = await action(async () => {
-        try {
-          if (!submitted) {
-            const value = await flush();
-            if (!value) {
-              failure = conflicted.current ? "请先处理草稿冲突，再重试这条消息。" : "草稿暂未保存，请重试。";
-              return;
-            }
-            submitted = { id: value.id, revision: value.revision };
-          }
-          await task(submitted, stage);
-        } catch (cause) {
-          failure = message(cause);
-          if (cause instanceof ApiError) {
-            canRetry = cause.status === 0 || cause.status === 408 || cause.status === 429 || cause.status >= 500;
-            if (cause.code === "REVISION_CONFLICT") failure = "草稿版本已变化。请重新打开当前笔记后再发送。";
-          }
+    if (locked.current || !draftId) return false;
+    const requestId = crypto.randomUUID();
+    let failure = "";
+    const sent = await action(async () => {
+      try {
+        const value = await flush();
+        if (!value) {
+          failure = conflicted.current ? "请先处理草稿冲突，再重试这条消息。" : "草稿暂未保存，请重试。";
+          return;
         }
-      }, options);
-      if (!sent || failure) {
-        if (!options?.silent) {
-          setActivity({ prompt, label: "", failure: failure || "暂时无法发送，请重试。", retry: canRetry ? retry : undefined });
-        } else if (failure) {
-          setError(failure);
+        addRun(await creation.submit({ id: value.id, revision: value.revision }, "analyze", prompt, requestId));
+      } catch (cause) {
+        failure = message(cause);
+        if (cause instanceof ApiError && cause.code === "REVISION_CONFLICT") {
+          failure = "草稿版本已变化。请重新打开当前笔记后再发送。";
         }
-        return false;
       }
-      if (!options?.silent) setActivity(null);
-      delivered?.();
-      return true;
+    }, { silent: true });
+    if (!sent || failure) {
+      if (failure) setError(failure);
+      return false;
     }
-    return send();
+    return true;
   }
-  function submit(kind: Kind, prompt?: string) {
-    setViewedPreparation(null);
-    const requestId = crypto.randomUUID();
-    return track(prompt ?? (kind === "analyze" ? "解析参考结构" : "生成笔记"), async (value) => {
-      addRun(await creation.submit(value, kind, prompt, requestId));
-    }, undefined, { silent: kind === "analyze" });
-  }
-  function retryConversation(run: Run) {
-    if (isMedia(run.kind) || run.kind === "media-prepare" || run.planExecution) return Promise.resolve(false);
-    const kind = run.kind;
-    const requestId = crypto.randomUUID();
-    const attachments = run.attachments?.map(({ id }) => id);
-    return track(run.prompt ?? "重试这条消息", async (value) => {
-      const result = await creation.submit(value, kind, run.prompt ?? undefined, requestId, attachments, run.id,
-        { workspace: run.explicitWorkspace, artifactTarget: run.chosenArtifact });
-      addRun(result);
-      if (result.kind === "plan" && !result.archived) setPlanning((previous) => previous ? { ...previous, latestRunId: result.id } : previous);
-    });
-  }
-  async function quickCover() {
-    const requestId = crypto.randomUUID();
-    return track("生成封面", async (value) => {
-      addRun(await creation.quickCover(value, requestId));
-    });
-  }
+
   function addRun(run: Run) {
     setRuns((items) => items.some((item) => item.id === run.id)
       ? items.map((item) => item.id === run.id ? run : item) : [...items, run]);
@@ -626,144 +560,9 @@ export function useCreation() {
       // 保留现有列表，下一次轮询会补齐。
     }
   }, []);
-  function acceptMediaPreparation(result: Awaited<ReturnType<typeof creation.planMedia>>) {
-    setBrief(result.brief);
-    if (result.run?.kind === "media-prepare") {
-      addRun(result.run);
-      setViewedPreparation(result.run.id);
-      setMediaOpen(false);
-      setSwitchRequest(null);
-    } else {
-      if (result.run) addRun(result.run);
-      setSwitchRequest(null);
-      setViewedPreparation(null);
-      setMediaOpen(!result.run);
-    }
-    if (result.notice) setError(result.notice);
-  }
-  function talk(text?: string, kind?: BriefKind, replace?: MediaRequest["replace"], attachments: Attachment[] = [], delivered?: () => void,
-    selection?: WorkspaceSelection) {
-    setViewedPreparation(null);
-    const requestId = crypto.randomUUID();
-    const attachmentIds = attachments.map(({ id }) => id);
-    return track(text || (attachments.length || selection?.workspace?.length ? "请参考当前附件" : kind === "video" ? "生成视频" : kind === "cover" ? "生成封面" : "生成图片"), async (value, stage) => {
-      if (!kind && planning?.enabled) {
-        const run = await creation.submit(value, "plan", text, requestId, attachmentIds, undefined, selection);
-        addRun(run);
-        if (!run.archived) setPlanning((previous) => previous ? { ...previous, latestRunId: run.id } : previous);
-        return;
-      }
-      if (!kind && !replace) {
-        addRun(await creation.submit(value, "revise", text, requestId, attachmentIds, undefined, selection));
-        return;
-      }
-      if (kind) stage("正在提交整理任务…");
-      const media = await creation.planMedia(value, { fromComposer: true, kind, message: text, replace, requestId });
-      if (media.matched) {
-        if (media.switchTo) {
-          setBrief(media.brief);
-          setSwitchRequest({ kind: media.switchTo, message: text });
-          setMediaOpen(false);
-        } else {
-          acceptMediaPreparation(media);
-        }
-      } else if (text) {
-        addRun(await creation.submit(value, "revise", text, requestId));
-      }
-    }, delivered);
-  }
-  const togglePlan = (enabled: boolean, restart = false) => action(async () => {
-    if (!current.current) return;
-    const finished = planning?.approved && !planning.executionRunId && !planning.media.length;
-    setPlanning(await creation.planMode(current.current.id, enabled, restart || Boolean(enabled && finished)));
-  }, { silent: true });
-  const executePlan = (runId: string) => action(async () => {
-    const value = await flush();
-    if (!value) return;
-    const result = await creation.executePlan(value, runId);
-    setPlanning(result.planning);
-    if (result.run) addRun(result.run);
-  }, { silent: true });
-  const planStep = (id: string, skip: boolean) => action(async () => {
-    if (!current.current) return;
-    const result = await creation.planStep(current.current.id, id, skip);
-    setPlanning(result.planning);
-    if (result.brief) {
-      setBrief(result.brief);
-      setMediaOpen(true);
-    } else if (brief?.id === id) {
-      setBrief(null);
-      setMediaOpen(false);
-    }
-  }, { silent: true });
-  async function answerMedia(input: { choice: number } | { text: string }) {
-    if (!brief) return false;
-    const requestId = crypto.randomUUID();
-    return track("更新媒体方案", async (value) => {
-      const result = await creation.planMedia(value, {
-        requestId,
-        answer: { briefId: brief.id, version: brief.version, ...("choice" in input ? { choice: input.choice } : {}) },
-        message: "text" in input ? input.text : undefined,
-      }).catch((cause) => {
-        setError(message(cause));
-        throw cause;
-      });
-      acceptMediaPreparation(result);
-    });
-  }
-  function retryPreparation(run: Run) {
-    const requestId = crypto.randomUUID();
-    return track(run.prompt || "重新整理媒体方案", async (value) => {
-      acceptMediaPreparation(await creation.planMedia(value, { requestId, retryOf: run.id }));
-    });
-  }
-  function refreshBrief() {
-    if (!brief) return Promise.resolve(false);
-    const requestId = crypto.randomUUID();
-    return track("按最新稿重新整理", async (value) => {
-      const response = await creation.planMedia(value, { requestId, refresh: { briefId: brief.id, version: brief.version } }).catch((cause) => {
-        setError(message(cause));
-        throw cause;
-      });
-      acceptMediaPreparation(response);
-    });
-  }
-  function cancelPreparation(run: Run) {
-    return action(async () => {
-      const value = current.current;
-      if (!value) return;
-      await creation.cancelPreparation(value.id, run.id);
-      setRuns((items) => items.map((item) => item.id === run.id ? { ...item, status: "cancelled" } : item));
-      setViewedPreparation((viewed) => viewed === run.id ? null : viewed);
-    }, { silent: true });
-  }
-  async function confirmMedia(options: ConfirmMedia) {
-    let submitted = false;
-    await action(async () => {
-      const value = await flush();
-      if (!value || !brief) return;
-      const run = await creation.confirmMedia(value, brief, options);
-      setBrief({ ...brief, runId: run.id, prompt: options.prompt });
-      addRun(run);
-      setMediaOpen(false);
-      setViewedPreparation(null);
-      if (planning?.media.some(({ id }) => id === brief.id)) {
-        const detail = await creation.detail(value.id);
-        setPlanning(detail.planning);
-      }
-      submitted = true;
-    }, { silent: true });
-    return submitted;
-  }
-  const cancelMedia = () => action(async () => {
-    if (!brief || !current.current) return;
-    await creation.cancelMedia(current.current.id, brief);
-    setBrief(null);
-    setMediaOpen(false);
-    setViewedPreparation(null);
-  }, { silent: true });
+
   const resumeMedia = (id: string) => action(async () => { addRun(await creation.resumeMedia(id)); }, { silent: true });
-  const adoptMedia = (input: { imageIds?: string[]; coverId?: string }) => action(async () => {
+  const adoptMedia = (input: { imageIds?: string[]; coverId?: string; videoId?: string }) => action(async () => {
     const latest = await flush();
     if (!latest) throw new Error(conflicted.current ? "请先处理草稿冲突后再加入配图。" : "请等待草稿保存完成后再试。");
     const updated = await creation.adoptMedia(latest.id, { revision: latest.revision, ...input });
@@ -787,16 +586,12 @@ export function useCreation() {
         result: { ...item.result, changed: saved.changed, appliedBefore: saved.changed?.length ? changedNote(value.data) : undefined,
           appliedPatch: saved.changed?.length ? changedNote(saved.data) : undefined } } : item));
       applied = true;
-    }, { silent: true });
+    }, { silent: true, showConflictReason: true });
     return applied;
   }
-  const viewProposal = (run: Run, proposalId: string) => action(async () => {
-    const value = await flush();
-    if (value) await openProposal(run, proposalId, value.revision);
-  }, { silent: true });
   const undo = (run: Run) => action(async () => {
     const value = current.current;
-    if (!value || value.data !== cleanData.current || value.revision !== run.appliedRevision || isMedia(run.kind)) return;
+    if (!value || value.data !== cleanData.current || value.revision !== run.appliedRevision || mediaKinds.has(run.kind)) return;
     accept(await creation.undo(run.id));
     setRuns((old) => old.map((item) => item.id === run.id ? { ...item, undone: true } : item));
   }, { silent: true });
@@ -865,14 +660,18 @@ export function useCreation() {
   }, { silent: true });
 
   return {
-    draft, runs, brief, list, cursor, listBusy, listError, config, loading, busy, state, dirty, error, conflict, conflictNumber, finalId, review, pollWarning,
+    draft, runs, list, cursor, listBusy, loadedListQuery, config, loading, busy, editLocked, state, dirty, error, conflict, conflictNumber, finalId, review,
+    openPrefilledBrief, setOpenPrefilledBrief, linkedLibrarySource, setLinkedLibrarySource,
     workspaceVersion: workspaceStatus?.id === draft?.id ? workspaceStatus?.version ?? 0 : 0,
-    manualDirty: Boolean(draft?.hasUnsavedChanges || dirty), rename,
-    activity, mediaOpen, setMediaOpen, switchRequest, setSwitchRequest, answerMedia, planning, togglePlan, executePlan, planStep,
-    viewedPreparation, setViewedPreparation, retryPreparation, refreshBrief, cancelPreparation,
-    blockedCover: brief && !brief.runId ? blockedCover : null, viewProposal, retryConversation,
-    initialize, open, restoreSnapshot, edit, resolve, submit, quickCover, talk, confirmMedia, cancelMedia, resumeMedia, adoptMedia, apply, undo, upload, uploadImages, check, finalize, refreshRuns,
-    /** 只做同步，不写草稿列表：Pi 发送前要把编辑中的内容落到服务端。 */
+    manualDirty: Boolean(draft?.hasUnsavedChanges || dirty),
+    renameDraft: (name: string) => {
+      rename(name);
+      return action(async () => {
+        if (!await flush()) throw new Error("笔记名尚未保存，请处理草稿冲突或重试。");
+      });
+    },
+    initialize, open, importLibrarySource, restoreSnapshot, edit, resolve, submit: submitAnalyze, resumeMedia, adoptMedia, apply, undo, upload, uploadImages, check, finalize, refreshRuns,
+    /** 同步工作稿，保留用户手动保存的版本。 */
     sync: () => flush(),
     save: (name?: string) => {
       if (name) rename(name);

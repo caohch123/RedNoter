@@ -3,10 +3,12 @@
 import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type ReactNode } from "react";
 import styles from "./workspace.module.css";
 
-const initial = [0.64, 1.24, 1.12];
-const leftMin = 240;
-const mainMin = 300;
-const key = "zhaixing.creation.columnWidths.v2";
+const initialThree = [0.64, 1.24, 1.08];
+const leftMin = 260;
+const mainMin = 320;
+const rightMin = 280;
+const keyThree = "zhaixing.creation.columnWidths.v3";
+const keyTwo = "zhaixing.creation.columnWidths2.v2";
 
 function ColumnSplitter({
   label,
@@ -42,7 +44,7 @@ function ColumnSplitter({
       onKeyDown={(event: KeyboardEvent<HTMLDivElement>) => {
         if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
         event.preventDefault();
-        onKeyStep(event.key === "ArrowLeft" ? -16 : 16);
+        onKeyStep(event.key === "ArrowLeft" ? -18 : 18);
       }}
     />
   );
@@ -50,21 +52,28 @@ function ColumnSplitter({
 
 export function ResizableColumns({
   columns,
-  leftCollapsed = false,
+  leftPinned = false,
+  zenMode = false,
 }: {
   columns: [ReactNode, ReactNode, ReactNode];
-  leftCollapsed?: boolean;
+  leftPinned?: boolean;
+  zenMode?: boolean;
 }) {
-  const [widths, setWidths] = useState(initial);
+  const [widths3, setWidths3] = useState(initialThree);
+  const [widths2, setWidths2] = useState<number[] | null>(null);
   const grid = useRef<HTMLDivElement>(null);
-  const drag = useRef<{ x: number; widths: number[]; next: number[] } | null>(null);
+  const drag = useRef<{ x: number; widths: number[]; next: number[]; mode: 2 | 3 } | null>(null);
 
   useEffect(() => {
     const frame = requestAnimationFrame(() => {
       try {
-        const saved = JSON.parse(window.localStorage.getItem(key) ?? "null");
-        if (Array.isArray(saved) && saved.length === 3 && saved.every((item) => typeof item === "number" && Number.isFinite(item) && item > 0)) {
-          setWidths(saved);
+        const s3 = JSON.parse(window.localStorage.getItem(keyThree) ?? "null");
+        if (Array.isArray(s3) && s3.length === 3 && s3.every((item) => typeof item === "number" && Number.isFinite(item) && item > 0)) {
+          setWidths3(s3);
+        }
+        const s2 = JSON.parse(window.localStorage.getItem(keyTwo) ?? "null");
+        if (Array.isArray(s2) && s2.length === 2 && s2.every((item) => typeof item === "number" && Number.isFinite(item) && item > 0)) {
+          setWidths2(s2);
         }
       } catch {
         /* Use default column proportions when storage is unavailable. */
@@ -73,85 +82,118 @@ export function ResizableColumns({
     return () => cancelAnimationFrame(frame);
   }, []);
 
-  function measure() {
+  function measure(mode: 2 | 3) {
     const nodes = Array.from(
       grid.current?.querySelectorAll(":scope > section") ?? [],
       (node) => node.getBoundingClientRect().width,
     );
-    if (leftCollapsed && nodes.length === 2) {
-      const twoSum = widths[1] + widths[2];
-      const measuredSum = nodes[0] + nodes[1] || 1;
-      return [widths[0], (nodes[0] / measuredSum) * twoSum, (nodes[1] / measuredSum) * twoSum];
-    }
-    return nodes.length === 3 ? nodes : widths;
+    if (mode === 2) return nodes.length === 2 ? nodes : (widths2 ?? [1.14, 1.0]);
+    return nodes.length === 3 ? nodes : widths3;
   }
 
-  function move(pair: number, measured: number[], delta: number) {
-    const minLeft = pair === 0 ? leftMin : mainMin;
-    const minRight = mainMin;
+  function move(pair: number, measured: number[], delta: number, mode: 2 | 3) {
+    const minLeft = mode === 3 && pair === 0 ? leftMin : mainMin;
+    const minRight = mode === 2 ? rightMin : mainMin;
     const change = Math.max(minLeft - measured[pair], Math.min(measured[pair + 1] - minRight, delta));
     return measured.map((width, index) => (index === pair ? width + change : index === pair + 1 ? width - change : width));
   }
 
-  function save(value: number[]) {
-    setWidths(value);
-    try {
-      window.localStorage.setItem(key, JSON.stringify(value));
-    } catch {
-      /* Resizing still works in-memory. */
+  function save(value: number[] | null, mode: 2 | 3) {
+    if (mode === 2) {
+      setWidths2(value);
+      try {
+        if (value) window.localStorage.setItem(keyTwo, JSON.stringify(value));
+        else window.localStorage.removeItem(keyTwo);
+      } catch {
+        /* ignore */
+      }
+    } else if (value) {
+      setWidths3(value);
+      try {
+        window.localStorage.setItem(keyThree, JSON.stringify(value));
+      } catch {
+        /* ignore */
+      }
     }
   }
 
-  function handleStart(event: PointerEvent<HTMLDivElement>) {
+  function handleStart(event: PointerEvent<HTMLDivElement>, mode: 2 | 3) {
     if (event.button !== 0) return;
-    const current = measure();
-    drag.current = { x: event.clientX, widths: current, next: current };
+    const current = measure(mode);
+    drag.current = { x: event.clientX, widths: current, next: current, mode };
     event.currentTarget.setPointerCapture(event.pointerId);
     event.preventDefault();
   }
 
   function handleMove(pair: number, clientX: number) {
     if (!drag.current) return;
-    drag.current.next = move(pair, drag.current.widths, clientX - drag.current.x);
-    setWidths(drag.current.next);
+    drag.current.next = move(pair, drag.current.widths, clientX - drag.current.x, drag.current.mode);
+    if (drag.current.mode === 2) setWidths2(drag.current.next);
+    else setWidths3(drag.current.next);
   }
 
   function handleEnd() {
-    if (drag.current) save(drag.current.next);
+    if (drag.current) save(drag.current.next, drag.current.mode);
     drag.current = null;
   }
 
-  function handleKeyStep(pair: number, delta: number) {
-    save(move(pair, measure(), delta));
+  function handleKeyStep(pair: number, delta: number, mode: 2 | 3) {
+    save(move(pair, measure(mode), delta, mode), mode);
   }
 
-  const gridTemplateColumns = leftCollapsed
-    ? `minmax(${mainMin}px,${widths[1]}fr) 10px minmax(${mainMin}px,${widths[2]}fr)`
-    : `minmax(${leftMin}px,${widths[0]}fr) 10px minmax(${mainMin}px,${widths[1]}fr) 10px minmax(${mainMin}px,${widths[2]}fr)`;
+  if (zenMode) {
+    return (
+      <div className={styles.grid} data-zen="true" ref={grid} style={{ gridTemplateColumns: "minmax(0, 1fr)" }}>
+        {columns[2]}
+      </div>
+    );
+  }
+
+  if (!leftPinned) {
+    const gridTemplateColumns = widths2
+      ? `minmax(${mainMin}px,${widths2[0]}fr) 1px minmax(${rightMin}px,${widths2[1]}fr)`
+      : `minmax(${mainMin}px, 1fr) 1px var(--flank-width, clamp(300px, 22.5vw, 340px))`;
+    const activeWidths2 = widths2 ?? [2, 1];
+    return (
+      <div className={styles.grid} ref={grid} style={{ gridTemplateColumns }}>
+        {columns[1]}
+        <ColumnSplitter
+          label="调整对话和笔记画布的宽度"
+          valueNow={Math.round((activeWidths2[0] / (activeWidths2[0] + activeWidths2[1])) * 100)}
+          onStart={(e) => handleStart(e, 2)}
+          onMove={(clientX) => handleMove(0, clientX)}
+          onEnd={handleEnd}
+          onReset={() => save(null, 2)}
+          onKeyStep={(delta) => handleKeyStep(0, delta, 2)}
+        />
+        {columns[2]}
+      </div>
+    );
+  }
+
+  const gridTemplateColumns = `minmax(${leftMin}px,${widths3[0]}fr) 1px minmax(${mainMin}px,${widths3[1]}fr) 1px minmax(${mainMin}px,${widths3[2]}fr)`;
 
   return (
     <div className={styles.grid} ref={grid} style={{ gridTemplateColumns }}>
-      {!leftCollapsed && columns[0]}
-      {!leftCollapsed && (
-        <ColumnSplitter
-          label="调整创作设置和对话的宽度"
-          valueNow={Math.round((widths[0] / (widths[0] + widths[1])) * 100)}
-          onStart={handleStart}
-          onMove={(clientX) => handleMove(0, clientX)}
-          onEnd={handleEnd}
-          onReset={() => save(initial)}
-          onKeyStep={(delta) => handleKeyStep(0, delta)}
-        />
-      )}
+      {columns[0]}
+      <ColumnSplitter
+        label="调整创作设置和对话的宽度"
+        valueNow={Math.round((widths3[0] / (widths3[0] + widths3[1])) * 100)}
+        onStart={(e) => handleStart(e, 3)}
+        onMove={(clientX) => handleMove(0, clientX)}
+        onEnd={handleEnd}
+        onReset={() => save(initialThree, 3)}
+        onKeyStep={(delta) => handleKeyStep(0, delta, 3)}
+      />
       {columns[1]}
       <ColumnSplitter
         label="调整对话和笔记画布的宽度"
-        valueNow={Math.round((widths[1] / (widths[1] + widths[2])) * 100)}
-        onStart={handleStart}
+        valueNow={Math.round((widths3[1] / (widths3[1] + widths3[2])) * 100)}
+        onStart={(e) => handleStart(e, 3)}
         onMove={(clientX) => handleMove(1, clientX)}
         onEnd={handleEnd}
-        onReset={() => save(initial)}
-        onKeyStep={(delta) => handleKeyStep(1, delta)}
+        onReset={() => save(initialThree, 3)}
+        onKeyStep={(delta) => handleKeyStep(1, delta, 3)}
       />
       {columns[2]}
     </div>

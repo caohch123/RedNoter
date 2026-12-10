@@ -10,6 +10,50 @@
     }
   ],
   "paths": {
+    "/v1/creation/topics/items/extension-capture": {
+      "post": {
+        "summary": "保存经当前账号确认的浏览器扩展采集结果",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": ["posts"],
+                "properties": {
+                  "categoryId": { "type": ["string", "null"], "format": "uuid" },
+                  "watchId": { "type": ["string", "null"], "format": "uuid" },
+                  "posts": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": 10,
+                    "items": {
+                      "type": "object",
+                      "required": ["id"],
+                      "properties": {
+                        "id": { "type": "string", "pattern": "^[a-fA-F0-9]{24}$" },
+                        "title": { "type": "string" },
+                        "author": { "type": "string" },
+                        "content": { "type": "string" },
+                        "likes": { "type": ["number", "string", "null"] },
+                        "tags": { "type": "array", "items": { "type": "string" } },
+                        "urls": { "type": "array", "maxItems": 18, "items": { "type": "string" } }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": { "description": "results 中逐条返回 item、是否新增 created 和图片失败数 imagesFailed" },
+          "400": { "description": "采集结果格式无效" },
+          "401": { "description": "未登录工作区" },
+          "404": { "description": "分类或追踪关键词不存在，或不属于当前账号" }
+        }
+      }
+    },
     "/health/live": {
       "get": {
         "summary": "检查创作 API 进程是否存活",
@@ -5986,7 +6030,7 @@
                   "maxLength": 40
                 },
                 "savedAt": {
-                  "type": "string",
+                  "type": ["string", "null"],
                   "format": "date-time"
                 },
                 "pinnedAt": {

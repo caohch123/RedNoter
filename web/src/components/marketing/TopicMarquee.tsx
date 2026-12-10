@@ -1,5 +1,5 @@
 import type { CSSProperties } from "react";
-import { StarMark } from "@/components/ui/Logo";
+import { StarMark } from "@/components/marketing/ui/Logo";
 import type { TopicItem } from "@/lib/site/types";
 
 /** 话题太少时一行铺不满，重复几遍再滚动 */

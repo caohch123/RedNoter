@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { authApi } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
 import type { User } from "@/lib/api/types";
+import { workspaceLoginHref } from "@/lib/extension-capture-url";
 
 const CurrentUserContext = createContext<User | null>(null);
 
@@ -27,8 +28,9 @@ export function CurrentUserProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         if (!(error instanceof ApiError) || error.status !== 401) return;
         await authApi.logout().catch(() => undefined);
-        const next = encodeURIComponent(window.location.pathname + window.location.search);
-        router.replace(`/login?next=${next}`);
+        if (cancelled) return;
+        const { pathname, search, hash } = window.location;
+        router.replace(workspaceLoginHref(pathname, search, hash));
       });
     return () => {
       cancelled = true;

@@ -14,7 +14,7 @@ export const generationQueuePrefix = process.env.CREATION_QUEUE_PREFIX || "bull"
 const heartbeatTtlMs = 7_500;
 const probeTimeoutMs = 1_500;
 
-export async function publishWorkerHeartbeat(queue: Queue<{ runId: string }>) {
+export async function publishWorkerHeartbeat<T>(queue: Queue<T>) {
   await (await queue.client).set(queue.toKey("worker-health"), "ready", { PX: heartbeatTtlMs });
 }
 

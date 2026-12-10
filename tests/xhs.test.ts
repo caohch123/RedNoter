@@ -1,9 +1,7 @@
 import assert from "node:assert/strict";
-import http from "node:http";
-import { after, before, test } from "node:test";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import { test } from "node:test";
+import { extensionCaptureSchema } from "../server/extension-capture.js";
 import { draftSchema, emptyDraft } from "../server/domain.js";
-import { createStarExtension } from "../server/pi/star-extension.js";
 import {
   extractXhsLink,
   isAllowedXhsMediaHost,
@@ -11,7 +9,6 @@ import {
   isPublicIp,
   mapCollectionError,
   parseCount,
-  parseXhsNote,
   signMediaUrl,
   verifyMediaSignature,
   XhsError,
@@ -182,224 +179,34 @@ test("draftSchema 对缺失或携带 referenceMeta 的草稿向后兼容", () =>
   assert.equal(withMeta.settings.referenceMeta?.images.length, 1);
 });
 
-describeMockCollectorTests();
-
-function describeMockCollectorTests() {
-  let server: http.Server;
-  let port = 0;
-  let handler: (body: Record<string, unknown>, headers: http.IncomingHttpHeaders) => { status: number; json: unknown };
-  const prevUrl = process.env.XHS_COLLECTOR_URL;
-  const prevToken = process.env.XHS_COLLECTOR_TOKEN;
-
-  before(async () => {
-    handler = () => ({ status: 200, json: { data: {} } });
-    server = http.createServer((req, res) => {
-      const chunks: Buffer[] = [];
-      req.on("data", (chunk: Buffer) => chunks.push(chunk));
-      req.on("end", () => {
-        const body = JSON.parse(Buffer.concat(chunks).toString("utf8") || "{}") as Record<string, unknown>;
-        const result = handler(body, req.headers);
-        res.writeHead(result.status, { "content-type": "application/json" });
-        res.end(JSON.stringify(result.json));
-      });
-    });
-    await new Promise<void>((resolveReady) => server.listen(0, "127.0.0.1", () => resolveReady()));
-    port = (server.address() as { port: number }).port;
-    process.env.XHS_COLLECTOR_URL = `http://127.0.0.1:${port}`;
-    process.env.XHS_COLLECTOR_TOKEN = "mock-collector-token-123";
-  });
-
-  after(async () => {
-    if (prevUrl === undefined) delete process.env.XHS_COLLECTOR_URL;
-    else process.env.XHS_COLLECTOR_URL = prevUrl;
-    if (prevToken === undefined) delete process.env.XHS_COLLECTOR_TOKEN;
-    else process.env.XHS_COLLECTOR_TOKEN = prevToken;
-    await new Promise<void>((resolveClose) => server.close(() => resolveClose()));
-  });
-
-  test("parseXhsNote 调用模拟采集服务解析图文笔记、校验只匿名参数并签发图片签名", async () => {
-    let seenHeaders: http.IncomingHttpHeaders = {};
-    let seenBody: Record<string, unknown> = {};
-    handler = (body, headers) => {
-      seenBody = body;
-      seenHeaders = headers;
-      return {
-        status: 200,
-        json: {
-          data: {
-            "作品ID": "66a1b2c3d4e5f60001020304",
-            "作品标题": "早八通勤包实测",
-            "作品描述": "第一段体验分享\n\n第二段细节补充 #通勤好物",
-            "作品标签": "通勤穿搭 好物分享 #打工人日常",
-            "作品类型": "图文",
-            "发布时间": "2026-10-01_09:00:00",
-            "作者昵称": "米粒同学",
-            "作者ID": "user123",
-            "点赞数量": "1.2万",
-            "收藏数量": "860",
-            "评论数量": "45",
-            "分享数量": "12",
-            "下载地址": [
-              "https://sns-img-bd.xhscdn.com/pic1.jpg",
-              "http://127.0.0.1/evil.jpg",
-              "https://ci.xiaohongshu.com/pic2.jpg",
-            ],
-          },
-        },
-      };
-    };
-
-    const note = await parseXhsNote("https://www.xiaohongshu.com/explore/66a1b2c3d4e5f60001020304?xsec_token=test");
-    assert.equal(seenHeaders["x-collector-token"], "mock-collector-token-123");
-    assert.equal(seenBody.download, false);
-    assert.equal(seenBody.check_record, false);
-    assert.equal(seenBody.cookie, "");
-    assert.equal(note.noteId, "66a1b2c3d4e5f60001020304");
-    assert.equal(note.noteType, "image");
-    assert.equal(note.author, "米粒同学");
-    assert.equal(note.likes, 12000);
-    assert.equal(note.favorites, 860);
-    assert.equal(note.comments, 45);
-    assert.deepEqual(note.tags, ["通勤穿搭", "好物分享", "打工人日常"]);
-    assert.equal(note.images.length, 2);
-    assert.equal(verifyMediaSignature(note.images[0].url, note.images[0].sig), true);
-    assert.match(note.referenceText, /^早八通勤包实测\n\n第一段体验分享/);
-  });
-
-  test("parseXhsNote 正确映射模拟采集服务返回的错误码", async () => {
-    handler = () => ({ status: 200, json: { data: {}, error_code: "login_required" } });
-    await assert.rejects(
-      () => parseXhsNote("https://www.xiaohongshu.com/explore/66a1b2c3d4e5f60001020304?xsec_token=abc"),
-      (err: unknown) => err instanceof XhsError && err.code === "LOGIN_REQUIRED",
-    );
-  });
-
-  test("parseXhsNote 对无 xsec_token 裸链接自动尝试 /discovery/item/<id> 兜底并在失败时给出指引", async () => {
-    const requestedUrls: string[] = [];
-    handler = (body) => {
-      const url = String(body.url ?? "");
-      requestedUrls.push(url);
-      if (url.includes("/discovery/item/")) {
-        return {
-          status: 200,
-          json: {
-            data: {
-              "作品ID": "66a1b2c3d4e5f60001020304",
-              "作品标题": "兜底解析成功",
-              "作品描述": "通过 discovery/item 成功取得公开笔记正文。",
-              "作品标签": "兜底测试",
-              "作品类型": "图文",
-            },
-          },
-        };
-      }
-      return { status: 200, json: { data: {}, error_code: "missing_share_token" } };
-    };
-
-    const ok = await parseXhsNote("https://www.xiaohongshu.com/explore/66a1b2c3d4e5f60001020304");
-    assert.deepEqual(requestedUrls, [
-      "https://www.xiaohongshu.com/explore/66a1b2c3d4e5f60001020304",
-      "https://www.xiaohongshu.com/discovery/item/66a1b2c3d4e5f60001020304",
-    ]);
-    assert.equal(ok.title, "兜底解析成功");
-
-    // 兜底也无法拿到内容时，应返回带分享复制指引的 MISSING_SHARE_TOKEN 错误
-    requestedUrls.length = 0;
-    handler = (body) => {
-      requestedUrls.push(String(body.url ?? ""));
-      return { status: 200, json: { data: {}, error_code: "page_unrecognized" } };
-    };
-    await assert.rejects(
-      () => parseXhsNote("https://www.xiaohongshu.com/explore/66a1b2c3d4e5f60001020304"),
-      (err: unknown) => err instanceof XhsError && err.code === "MISSING_SHARE_TOKEN" && err.message.includes("xsec_token"),
-    );
-    assert.equal(requestedUrls.length, 2);
-  });
-}
-
-test("star_fetch_xhs_note 工具输出受 12000 字符上限保护且 parseXhsNoteOutput 可无损重建", async () => {
-  type RegisteredTool = {
-    name: string;
-    execute: (id: string, params: unknown) => Promise<{ content: { type: string; text: string }[] }>;
+test("浏览器扩展导入接受侧栏协议并限制批次和单篇笔记大小", () => {
+  const post = {
+    id: "66A1B2C3D4E5F60001020304", title: "  通勤笔记  ", content: "内容",
+    author: "作者", likes: "1.2万", tags: ["通勤"],
+    urls: ["https://sns-img-bd.xhscdn.com/a.jpg"],
   };
-  const tools = new Map<string, RegisteredTool>();
-  const longBody = "这是一段很长的小红书实测分享内容。".repeat(450); // > 7600 chars
-  const manyImages = Array.from({ length: 15 }, (_, idx) => ({
-    url: `https://sns-img-bd.xhscdn.com/spectrum/${"x".repeat(60)}-${idx}.jpg`,
-    sig: "b".repeat(64),
-    role: "media" as const,
-  }));
+  const batch = extensionCaptureSchema.parse({ posts: [post] });
+  assert.equal(batch.posts[0].id, post.id.toLowerCase());
+  assert.equal(batch.posts[0].likes, 12_000);
+  assert.equal(batch.posts[0].title, "通勤笔记");
+  assert.equal(extensionCaptureSchema.safeParse({ posts: [{ ...post, id: "invalid" }] }).success, false);
+  assert.equal(extensionCaptureSchema.safeParse({ posts: Array(11).fill(post) }).success, false);
+  assert.equal(extensionCaptureSchema.safeParse({ posts: [{ ...post, urls: Array(19).fill(post.urls[0]) }] }).success, false);
+});
 
-  const extension = createStarExtension({
-    draftId: "11111111-1111-4111-8111-111111111111",
-    async readNote() {
-      return {
-        title: "", body: "", tags: [], revision: 1,
-        facts: "", audience: "", mode: "rewrite", topic: "", referenceTitle: null,
-      };
-    },
-    async stageNote() {
-      return { runId: "22222222-2222-4222-8222-222222222222", revision: 1 };
-    },
-    async askUser() {
-      return { answers: {}, useRecommended: true };
-    },
-    async parseXhsNote() {
-      return {
-        noteId: "note-long-1",
-        url: "https://www.xiaohongshu.com/explore/note-long-1",
-        title: "超长笔记测试",
-        body: longBody,
-        tags: ["好物", "实测"],
-        noteType: "image",
-        author: "测评君",
-        authorId: "u1",
-        publishedAt: "2026-11-20_10:00:00",
-        likes: 520,
-        favorites: 310,
-        comments: 18,
-        shares: 9,
-        images: manyImages,
-        videoUrl: null,
-        referenceText: `超长笔记测试\n\n${longBody}`.slice(0, 8000),
-        referenceTitle: "超长笔记测试",
-        referenceTags: ["好物", "实测"],
-        meta: {
-          platform: "xiaohongshu",
-          noteId: "note-long-1",
-          url: "https://www.xiaohongshu.com/explore/note-long-1",
-          noteType: "image",
-          author: "测评君",
-          publishedAt: "2026-11-20_10:00:00",
-          likes: 520,
-          favorites: 310,
-          comments: 18,
-          shares: 9,
-          images: manyImages,
-        },
-      };
-    },
-  });
-
-  extension.factory({
-    registerTool(tool: RegisteredTool) {
-      tools.set(tool.name, tool);
-    },
-  } as unknown as ExtensionAPI);
-
-  const tool = tools.get("star_fetch_xhs_note")!;
-  assert.ok(tool);
-  const res = await tool.execute("x1", { text: "https://www.xiaohongshu.com/explore/note-long-1?xsec_token=abc" });
-  const rawJson = res.content[0].text;
-  assert.ok(rawJson.length < 12_000, `tool JSON length ${rawJson.length} must stay below MAX_STRING 12000`);
-
-  const parsed = parseXhsNoteOutput(rawJson);
-  assert.ok(parsed);
-  assert.equal(parsed.noteId, "note-long-1");
-  assert.equal(parsed.meta.author, "测评君");
-  assert.equal(parsed.meta.likes, 520);
-  assert.ok(parsed.meta.images.length >= 6);
-  assert.ok(parsed.referenceText.startsWith("超长笔记测试\n\n"));
+test("历史 Pi 采集卡片仍可从原有工具输出恢复", () => {
+  const parsed = parseXhsNoteOutput(JSON.stringify({ note: {
+    noteId: "66a1b2c3d4e5f60001020304",
+    url: "https://www.xiaohongshu.com/explore/66a1b2c3d4e5f60001020304",
+    title: "原有参考",
+    body: "历史正文",
+    author: "作者",
+    noteType: "image",
+    tags: ["通勤"],
+    images: [],
+  }}));
+  assert.equal(parsed?.referenceTitle, "原有参考");
+  assert.match(parsed?.referenceText ?? "", /历史正文/);
 });
 
 test("reference-import 纯函数正确清理标题重复、生成文件名与完整 Markdown 文档", () => {

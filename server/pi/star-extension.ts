@@ -2,10 +2,22 @@ import { z } from "zod";
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { cardSpecSchema, type CardSpec } from "../card-renderer.js";
 import { fetchWebpage, webSearch, type WebSource } from "../web-search.js";
-import { piImageApprovalId, piImageItemsSchema, type PiImageApproval } from "./image-approval.js";
-import type { MediaBatchResult, ParsedXhsNoteResult } from "./internal.js";
+import {
+  piImageApprovalId,
+  piImageItemsSchema,
+  piVideoApprovalId,
+  piVideoItemSchema,
+  type PiImageApproval,
+  type PiVideoApproval,
+} from "./image-approval.js";
+import type {
+  MediaBatchResult,
+  PiImportMaterialResult,
+  PiMaterialSearchResult,
+  PiTopicSearchResult,
+} from "./internal.js";
 import type { PiTurnContext } from "./turn.js";
-import type { AskQuestionItem, AskUserAnswer } from "./ui.js";
+import { planStepsSchema, type AskQuestionItem, type AskUserAnswer } from "./ui.js";
 
 export type StarNote = {
   title: string; body: string; tags: string[]; revision: number;
@@ -15,6 +27,8 @@ export type StarNote = {
   mode: "original" | "rewrite";
   topic: string;
   referenceTitle: string | null;
+  hasCover?: boolean;
+  imageCount?: number;
 };
 
 export type StarBridge = {
@@ -43,12 +57,25 @@ export type StarBridge = {
     input: { title: string; summary?: string; questions: AskQuestionItem[] },
     signal?: AbortSignal,
   ): Promise<AskUserAnswer>;
+  confirmPlan?(input: { title: string; steps: string[] }, signal?: AbortSignal): Promise<string[] | null>;
   /** 批量把结构化卡片（单词卡/清单/对比/金句/定制HTML）渲染为 3:4 PNG 配图。 */
   renderCards?(input: { cards: CardSpec[]; requestId: string }): Promise<MediaBatchResult>;
   /** 调用百炼异步生成写实/氛围/艺术配图。 */
   generateImages?(approval: PiImageApproval): Promise<MediaBatchResult>;
+  /** 调用百炼异步生成文生视频或图生视频。 */
+  generateVideo?(approval: PiVideoApproval): Promise<MediaBatchResult>;
   /** 解析小红书笔记链接或分享文案。 */
-  parseXhsNote?(input: { text: string }): Promise<ParsedXhsNoteResult>;
+  /** 检索当前用户的素材库条目。 */
+  searchMaterials?(input: { q?: string; kind?: "all" | "post" | "title" | "body" | "selling_point" | "image"; limit?: number }): Promise<PiMaterialSearchResult>;
+  /** 检索当前用户追踪的话题条目。 */
+  searchTopics?(input: { q?: string; categoryId?: string; watchId?: string; limit?: number }): Promise<PiTopicSearchResult>;
+  /** 将指定素材或话题条目同步到当前草稿工作区或创作设定。 */
+  importMaterial?(input: {
+    materialId?: string;
+    topicItemId?: string;
+    intent?: "rewrite_reference" | "original_facts" | "cover_image" | "gallery_image" | "workspace_reference";
+    appendFacts?: boolean;
+  }): Promise<PiImportMaterialResult>;
 };
 
 const schema = <S extends z.ZodType>(value: S) => z.toJSONSchema(value) as never;
@@ -79,9 +106,7 @@ const generateImagesParamsSchema = z.object({
   items: piImageItemsSchema,
 });
 
-const fetchXhsParamsSchema = z.object({
-  text: z.string().trim().min(1).max(4000).describe("包含小红书笔记链接（xiaohongshu.com / xhslink.com）或完整分享文案的文本"),
-});
+const generateVideoParamsSchema = piVideoItemSchema;
 
 const webSearchParamsSchema = z.object({
   query: z.string().trim().min(1).max(200).describe("要搜索的中文或英文关键词，尽量精炼准确"),
@@ -93,6 +118,28 @@ const fetchWebpageParamsSchema = z.object({
   url: z.string().trim().min(1).max(2000).describe("要读取正文的公开网页 URL（http:// 或 https://）"),
   maxChars: z.number().int().min(500).max(8000).default(5000).describe("最多返回的正文字数，默认 5000"),
 });
+
+const searchMaterialsParamsSchema = z.object({
+  q: z.string().trim().max(200).optional().describe("按标题、正文、卖点或标签检索关键词，留空返回最近素材"),
+  kind: z.enum(["all", "post", "title", "body", "selling_point", "image"]).default("all").describe("筛选素材类型"),
+  limit: z.number().int().min(1).max(20).default(8).describe("返回条数，默认 8 条"),
+});
+
+const searchTopicsParamsSchema = z.object({
+  q: z.string().trim().max(200).optional().describe("按关键词检索已追踪的话题笔记，留空返回高热度条目"),
+  categoryId: z.uuid().optional().describe("可选分类 ID"),
+  watchId: z.uuid().optional().describe("可选追踪订阅 ID"),
+  limit: z.number().int().min(1).max(20).default(8).describe("返回条数，默认 8 条"),
+});
+
+const importMaterialParamsSchema = z.object({
+  materialId: z.uuid().optional().describe("要导入的素材库条目 ID"),
+  topicItemId: z.uuid().optional().describe("要导入的话题追踪条目 ID"),
+  intent: z.enum(["rewrite_reference", "original_facts", "cover_image", "gallery_image", "workspace_reference"])
+    .default("workspace_reference")
+    .describe("导入用途：workspace_reference 写入工作区文件；rewrite_reference 设为仿写参考；original_facts 写入真实卖点；cover_image/gallery_image 加入配图"),
+  appendFacts: z.boolean().default(true).describe("写入卖点时是否追加到现有事实之后"),
+}).refine((v) => Boolean(v.materialId || v.topicItemId), "必须提供 materialId 或 topicItemId");
 
 /**
  * 摘星写作扩展。
@@ -189,7 +236,7 @@ export function createStarExtension(bridge: StarBridge) {
         name: "star_stage_note",
         label: "生成修改候选",
         description:
-          "把改好的文案作为候选稿提交给摘星，用户在右栏预览后才写回。只提交实际改动的字段。"
+          "把文案提交为对话区里的候选稿。用户点击「应用到笔记」后才写入右侧画布。只提交实际改动的字段。"
           + "局部改动优先用 edits（原文/替换，原文必须在当前正文里唯一出现），不要重交整篇正文；"
           + "整篇起稿或用户明确要求全文重写时才给 body。不要直接编辑草稿数据。",
         parameters: schema(z.object({
@@ -253,7 +300,7 @@ export function createStarExtension(bridge: StarBridge) {
                 stagedAgainstRevision: base.revision,
                 appliedEdits: input.edits?.length ?? 0,
                 note: staged.current !== undefined && staged.current !== base.revision
-                  ? `提交时草稿已在版本 ${staged.current}，候选基于 ${base.revision}，应用时会提示版本变化。`
+                  ? `提交时草稿已在版本 ${staged.current}，候选基于 ${base.revision}，应用时会核对候选需要修改的字段。`
                   : "候选稿已进入工作流，等用户确认后才会写回。",
               }),
             }],
@@ -265,17 +312,17 @@ export function createStarExtension(bridge: StarBridge) {
       pi.registerTool({
         name: "star_confirm_plan",
         label: "确认创作计划",
-        description: "当需要用户确认多步计划时调用。用户确认后才继续执行。",
+        description: "当需要用户确认多步计划时调用。用户可直接编辑，确认后按返回的最终步骤执行。",
         parameters: schema(z.object({
           title: z.string().min(1).max(60),
           steps: z.array(z.string().min(1).max(200)).min(1).max(12),
         })),
         promptSnippet: "star_confirm_plan: 让用户确认多步计划",
-        execute: async (_id: string, params: unknown, _signal: unknown, _onUpdate: unknown, ctx: { ui?: { confirm(title: string, message: string): Promise<boolean> } }) => {
-          const { title, steps } = z.object({ title: z.string(), steps: z.array(z.string()) }).parse(params);
-          const message = steps.map((step, index) => `${index + 1}. ${step}`).join("\n");
-          const approved = ctx.ui ? await ctx.ui.confirm(title, message) : false;
-          return { content: [{ type: "text" as const, text: JSON.stringify({ approved }) }], details: undefined };
+        execute: async (_id: string, params: unknown, signal?: AbortSignal) => {
+          const plan = z.object({ title: z.string(), steps: planStepsSchema }).parse(params);
+          const finalSteps = await bridge.confirmPlan?.(plan, signal);
+          const result = finalSteps && !signal?.aborted ? { approved: true, steps: finalSteps } : { approved: false };
+          return { content: [{ type: "text" as const, text: JSON.stringify(result) }], details: undefined };
         },
       });
 
@@ -347,50 +394,47 @@ export function createStarExtension(bridge: StarBridge) {
       });
 
       pi.registerTool({
-        name: "star_fetch_xhs_note",
-        label: "解析小红书链接",
+        name: "star_generate_video",
+        label: "AI 生成短视频",
         description:
-          "从用户提供的分享文案或小红书链接（xiaohongshu.com / xhslink.com / xhslink.cn）解析小红书笔记的标题、正文、标签、作者、互动数据与原图地址。"
-          + "当用户在对话中发来小红书链接要求读取、拆解或仿写时，必须调用此工具；绝不要使用终端命令抓取或声称无法打开链接。",
-        parameters: schema(fetchXhsParamsSchema),
-        promptSnippet: "star_fetch_xhs_note: 解析小红书笔记链接获取正文、标签和互动数据",
-        execute: async (_id: string, params: unknown) => {
-          if (!bridge.parseXhsNote) throw new Error("当前会话未启用小红书链接解析能力");
-          const input = fetchXhsParamsSchema.parse(params);
-          const note = await bridge.parseXhsNote({ text: input.text });
-          const compact = {
-            noteId: note.noteId,
-            url: note.url,
-            title: note.title,
-            body: Array.from(note.body).slice(0, 4000).join(""),
-            tags: note.tags.slice(0, 10),
-            noteType: note.noteType,
-            author: note.author,
-            authorId: note.authorId,
-            publishedAt: note.publishedAt,
-            likes: note.likes,
-            favorites: note.favorites,
-            comments: note.comments,
-            shares: note.shares,
-            images: note.images.slice(0, 12),
-            videoUrl: note.videoUrl,
-          };
-          const guidance = "以上是解析到的参考小红书笔记。只可学习其结构与表达节奏，不得把原作者的个人经历、价格或实测细节当作用户事实；用户可在下方卡片点击同步到左栏或导入原图到工作区。";
-          let serialized = JSON.stringify({ note: compact, guidance });
-          if (serialized.length > 11_000) {
-            const overflow = serialized.length - 10_500;
-            const chars = Array.from(compact.body);
-            compact.body = chars.slice(0, Math.max(400, chars.length - overflow)).join("");
-            serialized = JSON.stringify({ note: compact, guidance });
-            if (serialized.length > 11_500) {
-              compact.images = compact.images.slice(0, 6);
-              serialized = JSON.stringify({ note: compact, guidance });
-            }
+          "根据画面描述生成 5 秒或 10 秒 720P 小红书短视频。支持文生视频（textToVideo，默认 9:16 竖屏）和图生视频（imageToVideo，当工作稿已有封面或配图且希望让图片动起来时优先选用）。"
+          + "工具会显示包含模式、时长、比例、预计消耗额度（10 积分）和完整画面描述的付费确认卡，仅在用户点击确认后提交百炼。",
+        parameters: schema(generateVideoParamsSchema),
+        promptSnippet: "star_generate_video: 向用户提出具体的付费视频生成方案，确认后生成 5 秒或 10 秒短视频",
+        execute: async (id: string, params: unknown, signal?: AbortSignal, _onUpdate?: unknown,
+          ctx?: { ui?: Pick<ExtensionUIContext, "confirm"> }) => {
+          if (!bridge.generateVideo) throw new Error("当前会话未启用 AI 视频生成能力");
+          const item = generateVideoParamsSchema.parse(params);
+          const turn = bridge.currentTurn?.();
+          if (!turn?.requestId || !turn.sessionId || !ctx?.ui) {
+            throw new Error("无法为当前请求显示付费确认，请重新发送视频生成请求");
           }
+          const { sessionId, requestId: turnRequestId } = turn;
+          const modeLabel = item.mode === "imageToVideo" ? "图生视频（基于当前封面/配图作为首帧）" : "文生视频";
+          const ratioText = item.mode === "imageToVideo" ? "跟随首帧图片比例" : item.ratio;
+          const approved = await ctx.ui.confirm(
+            `确认生成 ${item.duration} 秒 AI 视频`,
+            `此操作将消耗百炼视频额度（10 积分，约需 1–3 分钟）。\n\n模式：${modeLabel}\n时长：${item.duration} 秒\n比例：${ratioText}\n标题：${item.label}\n\n画面描述：\n${item.prompt}`,
+            { signal, timeout: 120_000 },
+          );
+          const current = bridge.currentTurn?.();
+          if (approved !== true || signal?.aborted || current?.requestId !== turnRequestId || current.sessionId !== sessionId) {
+            return { content: [{ type: "text" as const, text: "用户未确认当前视频生成方案，未提交付费任务。" }], details: undefined };
+          }
+          const batch = await bridge.generateVideo({
+            item,
+            sessionId,
+            turnRequestId,
+            revision: turn.note.revision,
+            approvalId: piVideoApprovalId(bridge.draftId, sessionId, turnRequestId, id),
+          });
           return {
             content: [{
               type: "text" as const,
-              text: serialized,
+              text: JSON.stringify({
+                ...batch,
+                note: "已提交 AI 视频生成任务到后台渲染（约需 1–3 分钟），中栏预览卡片会实时同步生成结果。",
+              }),
             }],
             details: undefined,
           };
@@ -437,7 +481,7 @@ export function createStarExtension(bridge: StarBridge) {
         label: "读取网页正文",
         description:
           "安全读取指定公开网页（http/https）的标题、简介和清洗后的正文文本，适合深入查看搜索结果或用户发来的普通文章链接。"
-          + "如果是小红书笔记链接（xiaohongshu.com / xhslink.com），请优先使用 star_fetch_xhs_note。",
+          + "小红书笔记请引导用户通过浏览器扩展收录。",
         parameters: schema(fetchWebpageParamsSchema),
         promptSnippet: "star_fetch_webpage: 读取指定公开网页的正文内容",
         execute: async (_id: string, params: unknown) => {
@@ -470,6 +514,125 @@ export function createStarExtension(bridge: StarBridge) {
           };
         },
       });
+
+      pi.registerTool({
+        name: "star_search_materials",
+        label: "检索素材库",
+        description: "检索用户在「素材库」保存的原帖参考、标题库、正文、卖点卡片和图片素材。",
+        parameters: schema(searchMaterialsParamsSchema),
+        promptSnippet: "star_search_materials: 检索用户素材库中的参考、卖点与图片",
+        execute: async (_id: string, params: unknown) => {
+          if (!bridge.searchMaterials) throw new Error("当前会话未启用素材库检索能力");
+          const input = searchMaterialsParamsSchema.parse(params);
+          const data = await bridge.searchMaterials(input);
+          const items = data.items.map((item) => ({
+            ...item,
+            contentExcerpt: Array.from(item.contentExcerpt).slice(0, 480).join(""),
+          }));
+          const payload = { total: data.total, items };
+          while (items.length && JSON.stringify(payload).length > 10_500) items.pop();
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+            details: undefined,
+          };
+        },
+      });
+
+      pi.registerTool({
+        name: "star_search_topics",
+        label: "检索追踪话题",
+        description: "检索用户在「话题追踪」模块收集的热门笔记与行业参考。",
+        parameters: schema(searchTopicsParamsSchema),
+        promptSnippet: "star_search_topics: 检索用户追踪的热门话题与笔记",
+        execute: async (_id: string, params: unknown) => {
+          if (!bridge.searchTopics) throw new Error("当前会话未启用话题库检索能力");
+          const input = searchTopicsParamsSchema.parse(params);
+          const data = await bridge.searchTopics(input);
+          const items = data.items.map((item) => ({
+            ...item,
+            contentExcerpt: Array.from(item.contentExcerpt).slice(0, 480).join(""),
+          }));
+          const payload = { total: data.total, items };
+          while (items.length && JSON.stringify(payload).length > 10_500) items.pop();
+          return {
+            content: [{ type: "text" as const, text: JSON.stringify(payload) }],
+            details: undefined,
+          };
+        },
+      });
+
+      pi.registerTool({
+        name: "star_import_material",
+        label: "导入素材到草稿",
+        description: "将选定的素材库条目或追踪话题导入当前草稿工作区（materials/ 目录）或同步为仿写参考、创作卖点、封面/配图。",
+        parameters: schema(importMaterialParamsSchema),
+        promptSnippet: "star_import_material: 把选定素材或话题导入当前草稿与工作区",
+        execute: async (_id: string, params: unknown) => {
+          if (!bridge.importMaterial) throw new Error("当前会话未启用素材导入能力");
+          const input = importMaterialParamsSchema.parse(params);
+          const res = await bridge.importMaterial(input);
+          const maxLen = 10_500;
+          let text = JSON.stringify(res);
+          if (text.length > maxLen) {
+            const trimStrings = (value: unknown, maxChars: number): unknown => {
+              if (typeof value === "string") {
+                const chars = Array.from(value);
+                return chars.length > maxChars ? `${chars.slice(0, maxChars).join("")}…` : value;
+              }
+              if (Array.isArray(value)) return value.slice(0, 20).map((item) => trimStrings(item, maxChars));
+              if (value && typeof value === "object") {
+                const out: Record<string, unknown> = {};
+                for (const [k, v] of Object.entries(value)) out[k] = trimStrings(v, maxChars);
+                return out;
+              }
+              return value;
+            };
+            for (const limit of [1000, 300, 100]) {
+              const candidateObj = trimStrings(res, limit);
+              const withFlag = candidateObj && typeof candidateObj === "object" && !Array.isArray(candidateObj)
+                ? { ...(candidateObj as Record<string, unknown>), truncated: true }
+                : { result: candidateObj, truncated: true };
+              const candidate = JSON.stringify(withFlag);
+              if (candidate.length <= maxLen) {
+                text = candidate;
+                break;
+              }
+            }
+            if (text.length > maxLen) {
+              const obj = (res && typeof res === "object" ? res : {}) as Record<string, unknown>;
+              const truncStr = (val: unknown, max: number) =>
+                typeof val === "string" ? Array.from(val).slice(0, max).join("") : null;
+              let summaryMax = 1000;
+              while (summaryMax >= 0) {
+                const compact = {
+                  ok: Boolean(obj.ok ?? true),
+                  draftRevision: typeof obj.draftRevision === "number" ? obj.draftRevision : null,
+                  intent: truncStr(obj.intent, 64),
+                  piSynced: Boolean(obj.piSynced),
+                  piPath: truncStr(obj.piPath, 260),
+                  mediaId: truncStr(obj.mediaId, 100),
+                  summary: truncStr(obj.summary ?? obj.message ?? obj.preview ?? obj.content, summaryMax)
+                    ?? "素材已导入工作区（返回结果过长，已截断摘要）",
+                  truncated: true,
+                };
+                const candidate = JSON.stringify(compact);
+                if (candidate.length <= maxLen) {
+                  text = candidate;
+                  break;
+                }
+                summaryMax = summaryMax === 0 ? -1 : Math.floor(summaryMax / 2);
+              }
+              if (text.length > maxLen) {
+                text = JSON.stringify({ ok: Boolean(obj.ok ?? true), truncated: true });
+              }
+            }
+          }
+          return {
+            content: [{ type: "text" as const, text }],
+            details: undefined,
+          };
+        },
+      });
     },
   };
 }
@@ -487,14 +650,18 @@ export const starSystemPrompt = () => `你是摘星创作台里的小红书笔�
 - 何时直接动笔不打扰：左栏信息（主题/卖点/人群）已填齐并点击「生成笔记」时，或用户要求简单明确的局部微调（改开头、压缩字数、更口语、补标签、排查敏感词）时，直接调用 \`star_note_snapshot\` → \`star_stage_note\` 出候选稿，不要啰嗦反问。
 - 改稿只改用户点名的范围。局部改动一律用 \`star_stage_note\` 的 edits（find 必须是当前正文里唯一出现的原文），不要重交整篇正文；整篇起稿或用户明确要求全文重写才给 body。
 - 改稿前先调用 \`star_note_snapshot\`：它同时给你事实、人群和草稿版本。候选稿按这次读到的版本入库，用户确认时按该版本做冲突检查。
-- **小红书链接解析规则**：当用户发送小红书链接或分享文案（\`xiaohongshu.com\`、\`xhslink.com\`、\`xhslink.cn\`）要求解析、拆解或仿写时，直接调用解析工具获取原笔记正文、标签和互动数据；绝不要尝试用终端命令抓取或回复「无法打开链接」。解析到的原笔记仅作「写法参考」，写新稿时仍须依据用户确认的事实（缺少事实或切入方向时先用 \`star_ask_user\` 对齐）。
+- **小红书参考**：收到小红书分享链接时，引导用户到「话题追踪」安装浏览器扩展并收录，或让用户直接粘贴正文。已收录的笔记可以从话题和素材库检索。
 - **联网搜索与网页查证规则**：当用户需要查找最新热点、行业趋势、客观产品参数、竞品卖点或发来普通网页链接时，直接调用 \`star_web_search\`（搜索）或 \`star_fetch_webpage\`（读正文）获取真实信息；绝不要用终端命令抓取或声称无法联网。注意区分「公开联网资料」与「用户个人亲测经历」，不要把搜到的参数写成用户的实测体验。
+- **素材库与话题库联动规则**：当用户提到引用自己保存的素材、标题库、卖点库或追踪的话题笔记时，先调用 \`star_search_materials\` 或 \`star_search_topics\` 检索真实条目，再按需用 \`star_import_material\` 将选定条目写入当前工作区或设为参考/卖点；并用 \`read\` 读取工作区 \`materials/\` 下的完整 Markdown 后再创作。
 - **配图与卡片双引擎规则（只要用户要求图片/卡片/封面，就必须真实调用配图工具，不能只写文字说「图1放什么」）**：
   1. **文字知识卡片 / 单词音标卡 / 干货清单 / 对比 / 金句图 → 优先调用 \`star_render_cards\`**：直接渲染 1080×1440 (3:4) 高清 PNG（音标和中文排版 100% 精准、即时出图）。内容确定后可直接与 \`star_stage_note\` 一起调用出图，不需要额外弹确认卡。
   2. **写实摄影 / 产品实拍 / 生活氛围 / 艺术插画 → 调用 \`star_generate_images\`**：工具会展示每张图的画面方案、张数和比例，由用户点击确认后提交付费任务。用户只要构图建议时，先给方案文字，等用户要求生成再调用。文字密集的卡片使用本地卡片渲染。
-  3. **严禁空头支票**：没有实际成功调用 \`star_render_cards\` 或 \`star_generate_images\` 之前，绝不要声称「图片已生成」或「请在右侧查看图片」；卡片或生图任务发起后，提醒用户在中栏图片预览卡片点击「全部加入配图」或「设为封面」。
-- 用户请求生成视频时，给出必要的画面建议，并引导选择中栏「视频方案」，在视频流程里确认并提交。
-- 用中文回答，先给结论，再简要说明改动；不要在正文外重复整篇笔记。对用户回复时请始终用自然中文描述操作（如「联网搜索」「读取网页」「解析小红书笔记」「生成文字卡片」「生成 AI 配图」「提交候选稿」），不要直接向用户输出 \`star_web_search\`、\`star_fetch_webpage\`、\`star_render_cards\`、\`star_generate_images\`、\`star_stage_note\`、\`star_ask_user\`、\`star_fetch_xhs_note\` 等内部工具名称。完成起稿或改稿后，在回复末尾给出一句贴合小红书场景的下一步优化建议（如标题吸睛度、前两行钩子或篇幅节奏）。
+  3. **严禁空头支票**：没有实际成功调用 \`star_render_cards\`、\`star_generate_images\` 或 \`star_generate_video\` 之前，绝不要声称「图片/视频已生成」或「请在右侧查看」；生图或视频任务发起后，提醒用户在中栏预览卡片点击「全部加入配图」「设为封面」或「设为笔记视频」。
+- **AI 视频生成规则（只要用户要求生成视频/动图/短视频，就应主动用 \`star_generate_video\` 提出方案并弹窗确认）**：
+  1. 先结合当前草稿情况判断模式：若草稿已有封面或配图（\`hasCover\` 或 \`imageCount > 0\`）且用户希望让现有图片动起来，优先选用 \`imageToVideo\`；否则使用 \`textToVideo\`（小红书竖屏默认 \`9:16\`，时长默认 \`5\` 秒）。
+  2. 调用 \`star_generate_video\` 会弹出包含模式、时长、比例、消耗积分（10 积分）与画面描述的付费确认卡，仅用户点击确认后才提交后台渲染；若用户只要分镜脚本建议，先给文字方案，等用户要求生成再调用。
+- 候选稿提交后提示用户在对话区点击「应用到笔记」，只有应用后右侧画布才显示新稿。
+- 用中文回答，先给结论，再简要说明改动；不要在正文外重复整篇笔记。对用户回复时请始终用自然中文描述操作（如「联网搜索」「读取网页」「检索素材库」「检索追踪话题」「导入素材」「解析小红书笔记」「生成文字卡片」「生成 AI 配图」「生成 AI 视频」「提交候选稿」），不要直接向用户输出 \`star_web_search\`、\`star_fetch_webpage\`、\`star_search_materials\`、\`star_search_topics\`、\`star_import_material\`、\`star_render_cards\`、\`star_generate_images\`、\`star_generate_video\`、\`star_stage_note\`、\`star_ask_user\` 等内部工具名称。完成起稿或改稿后，在回复末尾给出一句贴合小红书场景的下一步优化建议（如标题吸睛度、前两行钩子或篇幅节奏）。
 - 需要多步方案确认时，可用 \`star_confirm_plan\` 让用户确认。
 - 参考资料在当前工作区中（\`references/\` 下是带版本的只读资料，其余为用户上传的文件或文件夹），请用只读工具 \`ls / find / read / grep\` 按需阅读；笔记的新建与修改一律通过 \`star_stage_note\` 提交候选稿。
 `;

@@ -1,11 +1,11 @@
 "use client";
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { FadeImage as Image } from "@/components/ui/FadeImage";
+import { FadeImage as Image } from "@/components/marketing/ui/FadeImage";
 import { Check, Flame, Folder, Heart, Send } from "lucide-react";
-import { HandTick } from "@/components/ui/HandMarks";
-import { StarMark } from "@/components/ui/Logo";
-import { PhoneFrame } from "@/components/ui/PhoneFrame";
+import { HandTick } from "@/components/marketing/ui/HandMarks";
+import { StarMark } from "@/components/marketing/ui/Logo";
+import { PhoneFrame } from "@/components/marketing/ui/PhoneFrame";
 import { StackedPanel } from "./StackedPanel";
 
 const pic = (name: string) => `/showcase/${name}.jpg`;

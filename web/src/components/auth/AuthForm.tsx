@@ -4,8 +4,9 @@ import { useId, useState, type FormEvent } from "react";
 import { ArrowRight, Eye, EyeOff, LoaderCircle, Lock, User } from "lucide-react";
 import { authApi } from "@/lib/api/auth";
 import { ApiError } from "@/lib/api/client";
-import { safeNextPath, validatePassword, validateUsername } from "@/lib/validation";
-import { btnPrimary, inputBad, inputBase, inputOk } from "@/components/ui/styles";
+import { extensionCaptureHash, preserveExtensionCapture } from "@/lib/extension-capture-url";
+import { passwordMaxLength, safeNextPath, usernameMaxLength, validatePassword, validateUsername } from "@/lib/validation";
+import { btnPrimary, inputBad, inputBase, inputOk } from "@/components/marketing/ui/styles";
 
 export type AuthMode = "login" | "register";
 
@@ -41,8 +42,10 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
     setMode(next);
     setErrors({});
     setConfirm("");
-    // 保留 ?next=，只换路径，方便刷新和分享链接
-    window.history.replaceState(null, "", `/${next}${window.location.search}`);
+    const currentTarget = new URLSearchParams(window.location.search).get("next");
+    const search = currentTarget ? `?${new URLSearchParams({ next: safeNextPath(currentTarget) })}` : "";
+    const target = preserveExtensionCapture(`/${next}${search}`, window.location.hash);
+    window.history.replaceState(null, "", target);
   }
 
   function validate(): Errors {
@@ -77,8 +80,9 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
       const body = { username: username.trim(), password };
       await (isRegister ? authApi.register(body) : authApi.login(body));
       const next = new URLSearchParams(window.location.search).get("next");
-      // 整页跳转，让工作区带着新的会话 cookie 重新加载
-      window.location.assign(safeNextPath(next));
+      const { hash } = window.location;
+      const fallback = extensionCaptureHash(hash) ? "/workspace/topics" : "/workspace";
+      window.location.replace(preserveExtensionCapture(safeNextPath(next, fallback), hash));
     } catch (error) {
       setPending(false);
       if (error instanceof ApiError && error.code === "USERNAME_TAKEN") {
@@ -116,6 +120,7 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
                 : "flex-1 rounded-md px-3 py-2 text-sm text-ink-500 transition hover:text-ink-900"
             }
             onClick={() => switchMode(item)}
+            disabled={pending}
             role="tab"
             type="button"
           >
@@ -150,9 +155,9 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
                 autoFocus
                 className={`${inputBase} pl-9 pr-3 ${errors.username ? inputBad : inputOk}`}
                 id={`${id}-username`}
-                maxLength={20}
+                maxLength={usernameMaxLength}
                 onChange={(e) => setUsername(e.target.value)}
-                placeholder={isRegister ? "3–20 位，中文、字母、数字或下划线" : "请输入用户名"}
+                placeholder={isRegister ? "3–24 位，字母、数字、下划线、点或连字符" : "请输入用户名"}
                 spellCheck={false}
                 type="text"
                 value={username}
@@ -178,9 +183,9 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
                 autoComplete={isRegister ? "new-password" : "current-password"}
                 className={`${inputBase} pl-9 pr-10 ${errors.password ? inputBad : inputOk}`}
                 id={`${id}-password`}
-                maxLength={64}
+                maxLength={passwordMaxLength}
                 onChange={(e) => setPassword(e.target.value)}
-                placeholder={isRegister ? "至少 8 位，包含字母和数字" : "请输入密码"}
+                placeholder={isRegister ? "8–128 位，包含字母和数字" : "请输入密码"}
                 type={showPassword ? "text" : "password"}
                 value={password}
               />
@@ -214,7 +219,7 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
                   autoComplete="new-password"
                   className={`${inputBase} pl-9 pr-3 ${errors.confirm ? inputBad : inputOk}`}
                   id={`${id}-confirm`}
-                  maxLength={64}
+                  maxLength={passwordMaxLength}
                   onChange={(e) => setConfirm(e.target.value)}
                   placeholder="再输入一次密码"
                   type={showPassword ? "text" : "password"}
@@ -258,6 +263,7 @@ export function AuthForm({ initialMode }: { initialMode: AuthMode }) {
           <button
             className="ml-1 font-medium text-ink-900 underline decoration-ink-900/30 underline-offset-4 transition hover:decoration-ink-900"
             onClick={() => switchMode(isRegister ? "login" : "register")}
+            disabled={pending}
             type="button"
           >
             {isRegister ? "返回登录" : "立即注册"}

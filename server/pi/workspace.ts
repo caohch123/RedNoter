@@ -43,7 +43,8 @@ export const ALLOWED_UPLOAD_EXTENSIONS = new Set([
   ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".rb", ".go", ".rs",
   ".java", ".kt", ".c", ".cpp", ".h", ".hpp", ".cs", ".php", ".swift",
   ".sql", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".graphql", ".prisma", ".vue", ".svelte",
-  ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico",
+  ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico", ".avif",
+  ".mp4", ".webm", ".mov",
 ]);
 
 export const ALLOWED_EXTENSIONLESS_FILES = new Set([
@@ -162,6 +163,10 @@ const MIME: Record<string, string> = {
   ".svg": "image/svg+xml",
   ".bmp": "image/bmp",
   ".ico": "image/x-icon",
+  ".avif": "image/avif",
+  ".mp4": "video/mp4",
+  ".webm": "video/webm",
+  ".mov": "video/quicktime",
   ".pdf": "application/pdf",
   ".docx": "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",

@@ -1,5 +1,17 @@
 import { randomUUID } from "node:crypto";
 import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
+import { z } from "zod";
+
+export const planStepsSchema = z.array(z.string().trim().min(1).max(200)).min(1).max(12);
+
+export type UiAnswer = {
+  value?: string;
+  confirmed?: boolean;
+  cancelled?: boolean;
+  answers?: Record<string, string | string[]>;
+  useRecommended?: boolean;
+  planSteps?: string[];
+};
 
 export type AskQuestionOption = {
   label: string;
@@ -24,12 +36,13 @@ export type AskUserAnswer = {
 
 export type UiRequest = {
   id: string;
-  method: "select" | "confirm" | "input" | "editor" | "ask" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
+  method: "select" | "confirm" | "plan" | "input" | "editor" | "ask" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
   title?: string;
   summary?: string;
   message?: string;
   options?: readonly string[];
   questions?: AskQuestionItem[];
+  planSteps?: string[];
   placeholder?: string;
   prefill?: string;
   text?: string;
@@ -55,7 +68,7 @@ type Pending = {
 /**
  * 把扩展的 ctx.ui 映射成网页控件。
  *
- * `select` / `confirm` / `input` / `editor` / `ask` 是阻塞式对话框，挂起在 pending 里等
+ * `select` / `confirm` / `plan` / `input` / `editor` / `ask` 是阻塞式对话框，挂起在 pending 里等
  * 前端提交答案；`notify` 之类的单向调用只广播事件。
  */
 export function createUiContext(emit: (request: UiRequest) => void, onPendingChange?: (count: number, requests: UiRequest[]) => void) {
@@ -167,12 +180,18 @@ export function createUiContext(emit: (request: UiRequest) => void, onPendingCha
         opts?.signal,
       );
     },
-    respond(
-      id: string,
-      payload: { value?: string; confirmed?: boolean; cancelled?: boolean; answers?: Record<string, string | string[]>; useRecommended?: boolean },
-    ) {
+    confirmPlan(payload: { title: string; steps: string[] }, signal?: AbortSignal) {
+      return dialog<string[] | null>({ method: "plan", title: payload.title, planSteps: payload.steps }, null, undefined, signal);
+    },
+    respond(id: string, payload: UiAnswer) {
       const item = pending.get(id);
       if (!item) return false;
+      if (item.request.method === "plan") {
+        item.resolve(payload.confirmed && !payload.cancelled
+          ? planStepsSchema.parse(payload.planSteps ?? item.request.planSteps)
+          : null);
+        return true;
+      }
       if (item.request.method === "ask") {
         if (payload.cancelled) {
           item.resolve({ answers: {}, cancelled: true } satisfies AskUserAnswer);

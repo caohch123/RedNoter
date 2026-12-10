@@ -2,9 +2,9 @@
 
 import { useId, useState } from "react";
 import Link from "next/link";
-import { HandCircle, HandTick } from "@/components/ui/HandMarks";
-import { StarMark } from "@/components/ui/Logo";
-import { btnPrimary } from "@/components/ui/styles";
+import { HandCircle, HandTick } from "@/components/marketing/ui/HandMarks";
+import { StarMark } from "@/components/marketing/ui/Logo";
+import { btnPrimary } from "@/components/marketing/ui/styles";
 import { checkTitle, topicOf } from "@/lib/marketing/title-lab";
 import { TitleIdeas } from "./TitleIdeas";
 

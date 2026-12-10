@@ -1,9 +1,5 @@
 import type { Metadata, Viewport } from "next";
-import "@fontsource-variable/newsreader/opsz.css";
-import "@fontsource/noto-serif-sc/500.css";
-import "lxgw-wenkai-lite-webfont/lxgwwenkailite-regular.css";
 import "./globals.css";
-import "@xterm/xterm/css/xterm.css";
 
 export const metadata: Metadata = {
   title: {
@@ -15,13 +11,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#faf9f5",
+  themeColor: "#f7f4ee",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
-      <body className="grain flex min-h-full flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col font-sans">{children}</body>
     </html>
   );
 }

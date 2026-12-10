@@ -1,23 +1,62 @@
 import { randomUUID } from "node:crypto";
-import { extname } from "node:path";
 import { Prisma } from "@prisma/client";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { db, env } from "./config.js";
 import { draftSchema } from "./domain.js";
-import { imageType, mediaBytes, storeMedia } from "./media.js";
-import { fileRef } from "./workspace.js";
-import { capabilityMatrix } from "./pi/capabilities.js";
+import { mediaBytes, storeMedia } from "./media.js";
 import { cardSpecSchema, renderCardsToPng, type CardSpec } from "./card-renderer.js";
 import { generationServices } from "./generation-health.js";
-import { piImageApprovalSchema, piImageBatchIdentity } from "./pi/image-approval.js";
+import { piImageApprovalSchema, piImageBatchIdentity, piVideoApprovalSchema, piVideoIdentity } from "./pi/image-approval.js";
 import { hasMasterKey, latest } from "./model-settings.js";
-import { parseXhsNote } from "./xhs.js";
 import { loadUserPreferences } from "./preferences.js";
 import { webSourceSchema } from "./web-search.js";
 import { noteForTurn, readTurnRecord, referenceFromAnalysis, referenceIdentity, turnForPrompt, validateCandidate, type PiTurnContext } from "./pi/turn.js";
+import { escapeLikeTerm, parseStoredMediaRefs, truncateCodePoints } from "./library-media.js";
+import { importMaterialIntentSchema, importSourceIntoDraft } from "./material-bridge.js";
+import { reserveCredits, settleCredits } from "./credits.js";
 
-type Deps = { owner(req: FastifyRequest): Promise<string> };
+type Deps = {
+  owner(req: FastifyRequest): Promise<string>;
+};
+
+const pendingPiStatuses = ["accepted", "running", "waiting", "dispatchUnknown"];
+const piOutcomeSchema = z.object({
+  status: z.enum(["running", "waiting", "succeeded", "failed", "cancelled"]),
+  error: z.string().max(1000).optional(),
+  successfulOutput: z.boolean().optional(),
+  inputTokens: z.number().int().nonnegative().max(2_147_483_647).optional(),
+  outputTokens: z.number().int().nonnegative().max(2_147_483_647).optional(),
+  provider: z.string().trim().min(1).max(120).optional(),
+});
+
+async function persistPiOutcome(
+  scope: { draftId: string; ownerId: string; sessionId: string; requestId: string },
+  outcome: z.infer<typeof piOutcomeSchema>,
+) {
+  return db.$transaction(async (tx) => {
+    const updated = await tx.piRequest.updateMany({
+      where: {
+        id: scope.requestId,
+        draftId: scope.draftId,
+        session: { ownerId: scope.ownerId, piSessionId: scope.sessionId },
+        status: { in: pendingPiStatuses },
+      },
+      data: { status: outcome.status, error: outcome.error ?? null },
+    });
+    if (updated.count && outcome.status !== "running" && outcome.status !== "waiting") {
+      await settleCredits(tx, {
+        sourceType: "pi",
+        sourceId: scope.requestId,
+        success: outcome.status === "succeeded" && outcome.successfulOutput === true,
+        inputTokens: outcome.inputTokens,
+        outputTokens: outcome.outputTokens,
+        provider: outcome.provider,
+      });
+    }
+    return updated.count > 0;
+  });
+}
 
 const runner = (path: string) => `${env.piRunnerUrl}${path}`;
 const headers = () => ({ "content-type": "application/json", "x-pi-runner-token": env.piRunnerToken });
@@ -126,16 +165,10 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
 
   app.post("/internal/pi/drafts/:id/request-outcome", async (request) => {
     const draftId = draftParams(request);
-    const body = z.object({
+    const body = piOutcomeSchema.extend({
       ownerId: z.string().min(1), sessionId: z.string().min(1), requestId: z.uuid(),
-      status: z.enum(["running", "waiting", "succeeded", "failed", "cancelled"]), error: z.string().max(1000).optional(),
     }).parse(request.body);
-    const updated = await db.piRequest.updateMany({
-      where: { id: body.requestId, draftId, session: { ownerId: body.ownerId, piSessionId: body.sessionId },
-        status: { in: ["accepted", "running", "waiting", "dispatchUnknown"] } },
-      data: { status: body.status, error: body.error ?? null },
-    });
-    return { updated: updated.count > 0 };
+    return { updated: await persistPiOutcome({ draftId, ...body }, body) };
   });
 
   app.get("/internal/pi/drafts/:id/request-outcomes/:requestId", async (request, reply) => {
@@ -184,19 +217,33 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     const issue = validateCandidate({ patch, before: body.before, edits: body.edits,
       kind: accepted?.kind ?? "chat", requirements: accepted?.requirements });
     if (issue) throw new RunnerError(422, "PI_CANDIDATE_INVALID", issue);
-    const run = await db.run.create({ data: {
-      id: randomUUID(), draftId: id, baseRevision, kind: "revise", status: "succeeded",
-      input: { piStage: true, requestId: body.requestId, draftRevision: draft.revision,
-        ...(body.turnRequestId ? { turnRequestId: body.turnRequestId } : {}),
-        ...(body.sources?.length ? { sources: body.sources } : {}) },
-      prompt: body.message,
-      result: {
-        message: body.message,
-        patch,
-        ...(body.before ? { before: body.before } : {}),
-        ...(body.edits?.length ? { edits: body.edits } : {}),
-      },
-    } });
+    const run = await db.$transaction(async (tx) => {
+      if (body.turnRequestId) {
+        // Serialize the durable candidate and any terminal outcome for the same prompt.
+        const [pending] = await tx.$queryRaw<{ status: string }[]>`
+          SELECT status FROM "PiRequest" WHERE id = ${body.turnRequestId}::uuid FOR UPDATE`;
+        if (!pending || !pendingPiStatuses.includes(pending.status)) {
+          throw new RunnerError(409, "PI_TURN_CHANGED", "本轮请求已结束，请重新生成候选稿");
+        }
+      }
+      const candidate = await tx.run.create({ data: {
+        id: randomUUID(), draftId: id, baseRevision, kind: "revise", status: "succeeded",
+        input: { piStage: true, requestId: body.requestId, draftRevision: draft.revision,
+          ...(body.turnRequestId ? { turnRequestId: body.turnRequestId } : {}),
+          ...(body.sources?.length ? { sources: body.sources } : {}) },
+        prompt: body.message,
+        result: {
+          message: body.message,
+          patch,
+          ...(body.before ? { before: body.before } : {}),
+          ...(body.edits?.length ? { edits: body.edits } : {}),
+        },
+      } });
+      if (body.turnRequestId) {
+        await settleCredits(tx, { sourceType: "pi", sourceId: body.turnRequestId, success: true });
+      }
+      return candidate;
+    });
     return { runId: run.id, revision: baseRevision, current: draft.revision };
   });
 
@@ -293,6 +340,9 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
       if (!draft || approval.revision < draft.restoredRevision || approval.revision > draft.revision) {
         throw new RunnerError(409, "IMAGE_APPROVAL_STALE", "工作稿已变化，请重新提出生图请求");
       }
+      for (const runId of runIds) {
+        await reserveCredits(tx, { ownerId, sourceType: "run", sourceId: runId, kind: "image" });
+      }
       return tx.run.createManyAndReturn({
         data: approval.items.map((item, index) => ({
           id: runIds[index]!, draftId: id, baseRevision: approval.revision, kind: "image", profileId: profile.id,
@@ -315,20 +365,139 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     };
   });
 
-  app.post("/internal/pi/drafts/:id/parse-xhs", async (request) => {
+  app.post("/internal/pi/drafts/:id/generate-video", async (request) => {
+    const id = draftParams(request);
+    const { ownerId, ...approval } = piVideoApprovalSchema.extend({ ownerId: z.string().min(1) }).parse(request.body);
+    await ownedDraft(ownerId, id);
+    const { fingerprint, runId } = piVideoIdentity(id, ownerId, approval);
+    const kind = approval.item.mode;
+    const profile = await latest(kind);
+    const created = await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT 1 FROM pg_advisory_xact_lock(hashtextextended(${approval.approvalId}::text, 0))`;
+      const prior = await tx.run.findUnique({
+        where: { id: runId },
+        select: { id: true, draftId: true, kind: true, status: true, requestFingerprint: true },
+      });
+      if (prior) {
+        if (prior.draftId !== id || prior.kind !== kind || prior.requestFingerprint !== fingerprint) {
+          throw new RunnerError(409, "VIDEO_APPROVAL_CONFLICT", "这次确认已用于其他视频方案，请重新确认");
+        }
+        return prior;
+      }
+      const turn = await tx.piRequest.findFirst({
+        where: {
+          id: approval.turnRequestId,
+          draftId: id,
+          status: { in: ["accepted", "running", "waiting"] },
+          session: { draftId: id, ownerId, piSessionId: approval.sessionId, active: true },
+        },
+        select: { id: true },
+      });
+      if (!turn) throw new RunnerError(409, "VIDEO_APPROVAL_STALE", "这次确认所属的会话已变化，请重新提出视频请求");
+      if (!profile || !hasMasterKey()) {
+        throw new RunnerError(400, "NO_VIDEO_MODEL", "尚未配置百炼视频模型，请先完成管理设置");
+      }
+      const { redis, worker } = await generationServices();
+      if (!redis || !worker) throw new RunnerError(503, "GENERATION_UNAVAILABLE", "视频生成服务暂时不可用，请稍后重试");
+      await tx.$queryRaw`SELECT "id" FROM "Draft" WHERE "id" = ${id}::uuid FOR UPDATE`;
+      const draft = await tx.draft.findFirst({
+        where: { id, ownerId, deletedAt: null },
+        select: { revision: true, restoredRevision: true, data: true },
+      });
+      if (!draft || approval.revision < draft.restoredRevision || approval.revision > draft.revision) {
+        throw new RunnerError(409, "VIDEO_APPROVAL_STALE", "工作稿已变化，请重新提出视频请求");
+      }
+      const draftData = draftSchema.parse(draft.data);
+      let resolvedSourceCoverId: string | undefined;
+      if (kind === "imageToVideo") {
+        const candidateId = approval.item.sourceCoverId ?? draftData.coverId ?? draftData.imageIds[0];
+        if (!candidateId) {
+          throw new RunnerError(400, "NO_SOURCE_IMAGE", "当前工作稿还没有封面或配图，请先上传图片或改用文生视频");
+        }
+        const sourceImage = await tx.media.findFirst({
+          where: { id: candidateId, draftId: id, mime: { startsWith: "image/" } },
+          select: { id: true },
+        });
+        if (!sourceImage) {
+          throw new RunnerError(400, "NO_SOURCE_IMAGE", "所选首帧图片不可用，请先生成或上传配图");
+        }
+        resolvedSourceCoverId = sourceImage.id;
+      }
+      await reserveCredits(tx, { ownerId, sourceType: "run", sourceId: runId, kind: "video" });
+      return tx.run.create({
+        data: {
+          id: runId,
+          draftId: id,
+          baseRevision: approval.revision,
+          kind,
+          profileId: profile.id,
+          requestFingerprint: fingerprint,
+          prompt: approval.item.prompt,
+          input: {
+            prompt: approval.item.prompt,
+            duration: approval.item.duration,
+            ...(kind === "textToVideo" ? { ratio: approval.item.ratio } : { sourceCoverId: resolvedSourceCoverId }),
+            label: approval.item.label,
+            piMedia: true,
+            piApprovalId: approval.approvalId,
+            turnRequestId: approval.turnRequestId,
+          },
+        },
+        select: { id: true, status: true },
+      });
+    });
+    const status = created.status === "succeeded"
+      ? "succeeded"
+      : created.status === "failed" || created.status === "cancelled"
+        ? "failed"
+        : "queued";
+    return {
+      engine: "bailian" as const,
+      revision: approval.revision,
+      items: [{
+        mediaId: runId,
+        runId,
+        url: `/v1/creation/media/${runId}`,
+        label: approval.item.label,
+        mediaType: "video" as const,
+        mode: approval.item.mode,
+        duration: approval.item.duration,
+        ...(approval.item.mode === "textToVideo" ? { ratio: approval.item.ratio } : {}),
+        status,
+      }],
+    };
+  });
+
+  app.post("/internal/pi/drafts/:id/materials/import", async (request) => {
     const id = draftParams(request);
     const body = z.object({
       ownerId: z.string().min(1),
-      text: z.string().trim().min(1).max(4000),
-    }).parse(request.body);
+      materialId: z.uuid().optional(),
+      topicItemId: z.uuid().optional(),
+      intent: importMaterialIntentSchema.default("workspace_reference"),
+      appendFacts: z.boolean().default(true),
+    }).refine((v) => Boolean(v.materialId || v.topicItemId), "请提供素材或话题条目 ID").parse(request.body);
+
     await ownedDraft(body.ownerId, id);
-    const note = await parseXhsNote(body.text);
-    return { note };
+    const res = await importSourceIntoDraft(body.ownerId, id, {
+      materialId: body.materialId,
+      topicItemId: body.topicItemId,
+      intent: body.intent,
+      appendFacts: body.appendFacts,
+    });
+    return {
+      ok: true,
+      draftRevision: res.draft.revision,
+      intent: res.intent,
+      workspaceFile: res.workspaceFile,
+      piSynced: res.piSynced,
+      piPath: res.piPath,
+      mediaId: res.mediaId,
+      summary: `已将参考内容写入工作区 ${res.piPath}（当前草稿版本 v${res.draft.revision}）`,
+    };
   });
 
   // ---------- 会话 ----------
-  app.get("/v1/creation/pi/capabilities", async () => capabilityMatrix);
-
   async function open(req: FastifyRequest) {
     const ownerId = await deps.owner(req);
     const id = draftParams(req);
@@ -431,67 +600,11 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     }
   });
 
-  app.get("/v1/creation/pi/drafts/:id/tree", async (req) => {
-    const ownerId = await deps.owner(req);
-    const id = draftParams(req);
-    await ownedDraft(ownerId, id);
-    return callRunner(`/drafts/${id}/tree?ownerId=${encodeURIComponent(ownerId)}`, { method: "GET" });
-  });
-
   app.get("/v1/creation/pi/drafts/:id/models", async (req) => {
     const ownerId = await deps.owner(req);
     const id = draftParams(req);
     await ownedDraft(ownerId, id);
     return callRunner(`/drafts/${id}/models?ownerId=${encodeURIComponent(ownerId)}`, { method: "GET" });
-  });
-
-  // ---------- 命令面板、资源重载、会话导入导出 ----------
-  app.get("/v1/creation/pi/drafts/:id/palette", async (req) => {
-    const ownerId = await deps.owner(req);
-    const id = draftParams(req);
-    await ownedDraft(ownerId, id);
-    return callRunner(`/drafts/${id}/palette?ownerId=${encodeURIComponent(ownerId)}`, { method: "GET" });
-  });
-
-  app.post("/v1/creation/pi/drafts/:id/reload", async (req, reply) => {
-    const ownerId = await deps.owner(req);
-    const id = draftParams(req);
-    await ownedDraft(ownerId, id);
-    try {
-      return await callRunner(`/drafts/${id}/reload`, { body: { ownerId } });
-    } catch (error) {
-      return forwardError(reply, error);
-    }
-  });
-
-  app.get("/v1/creation/pi/drafts/:id/export", async (req, reply) => {
-    const ownerId = await deps.owner(req);
-    const id = draftParams(req);
-    const draft = await ownedDraft(ownerId, id);
-    const query = z.object({ format: z.enum(["jsonl", "html"]).default("jsonl") }).parse(req.query);
-    try {
-      const result = await callRunner<{ format: string; filename: string; body: string }>(
-        `/drafts/${id}/export?ownerId=${encodeURIComponent(ownerId)}&format=${query.format}&title=${encodeURIComponent(draft.name ?? "Pi 会话")}`,
-        { method: "GET" },
-      );
-      return result;
-    } catch (error) {
-      return forwardError(reply, error);
-    }
-  });
-
-  app.post("/v1/creation/pi/drafts/:id/import-session", async (req, reply) => {
-    const ownerId = await deps.owner(req);
-    const id = draftParams(req);
-    await ownedDraft(ownerId, id);
-    const body = z.object({ content: z.string().min(2).max(24 * 1024 * 1024) }).parse(req.body);
-    try {
-      const result = await callRunner<{ state: RunnerState }>(`/drafts/${id}/import`, { body: { ownerId, content: body.content } });
-      await syncSessions(id, ownerId, null, result.state);
-      return result;
-    } catch (error) {
-      return forwardError(reply, error);
-    }
   });
 
   const control = ["model", "thinking", "compact", "stop", "answer", "name"] as const;
@@ -607,6 +720,7 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
           requirements: turn.requirements, referenceVersions: refs.map(({ fileId, versionId }) => ({ fileId, versionId })) });
         await tx.piRequest.create({ data: { id: body.requestId, sessionId: session.id, draftId: id,
           mode: body.mode, fingerprint: record, status: "accepted" } });
+        await reserveCredits(tx, { ownerId, sourceType: "pi", sourceId: body.requestId, kind: "text" });
         return true;
       });
       if (!claimed) {
@@ -623,17 +737,27 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     }
 
     try {
-      const result = await callRunner<{ queued: boolean; mode: string }>(`/drafts/${id}/prompt`, {
+      const result = await callRunner<{ queued: boolean; mode: string; outcome?: unknown }>(`/drafts/${id}/prompt`, {
         body: { ownerId, text, mode: body.mode, requestId: body.requestId, sessionId: session.piSessionId,
           turn: { ...turn, sessionId: session.piSessionId, requestId: body.requestId } },
       });
-      await db.piRequest.updateMany({ where: { id: body.requestId, status: "accepted" }, data: { status: "running" } });
+      const outcome = piOutcomeSchema.safeParse(result.outcome);
+      if (outcome.success) {
+        await persistPiOutcome({ draftId: id, ownerId, sessionId: session.piSessionId, requestId: body.requestId }, outcome.data);
+      } else {
+        await db.piRequest.updateMany({ where: { id: body.requestId, status: "accepted" }, data: { status: "running" } });
+      }
       return { ...result, requestId: body.requestId, refs };
     } catch (error) {
       const transportUnknown = error instanceof RunnerError && error.code === "PI_RUNNER_UNAVAILABLE";
-      await db.piRequest.updateMany({ where: { id: body.requestId, status: "accepted" }, data: {
-        status: transportUnknown ? "dispatchUnknown" : "rejected", error: (error instanceof Error ? error.message : String(error)).slice(0, 1000),
-      } });
+      await db.$transaction(async (tx) => {
+        const updated = await tx.piRequest.updateMany({ where: { id: body.requestId, status: "accepted" }, data: {
+          status: transportUnknown ? "dispatchUnknown" : "rejected", error: (error instanceof Error ? error.message : String(error)).slice(0, 1000),
+        } });
+        if (updated.count && !transportUnknown && error instanceof RunnerError) {
+          await settleCredits(tx, { sourceType: "pi", sourceId: body.requestId, success: false });
+        }
+      });
       return forwardError(reply, error);
     }
   });
@@ -734,103 +858,20 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     });
     if (!response.ok) return reply.code(response.status).send({ code: "PI_FILE_ERROR", message: "无法读取工作区文件" });
     const buffer = Buffer.from(await response.arrayBuffer());
-    reply.type(response.headers.get("content-type") ?? "application/octet-stream").header("cache-control", "no-store");
+    const rawMime = response.headers.get("content-type") ?? "application/octet-stream";
+    const baseMime = rawMime.split(";")[0]?.trim().toLowerCase() ?? rawMime;
+    const contentType = baseMime === "text/markdown"
+      ? "text/plain; charset=utf-8"
+      : (baseMime.startsWith("text/") || baseMime === "application/json" || baseMime === "application/xml" || baseMime === "application/javascript") && !/charset=/i.test(rawMime)
+        ? `${baseMime}; charset=utf-8`
+        : rawMime;
+    reply.type(contentType).header("cache-control", "no-store");
     const nosniff = response.headers.get("x-content-type-options");
     if (nosniff) reply.header("x-content-type-options", nosniff);
     const csp = response.headers.get("content-security-policy");
     if (csp) reply.header("content-security-policy", csp);
     return buffer;
   });
-
-  app.post("/v1/creation/pi/drafts/:id/import", async (req, reply) => {
-    const ownerId = await deps.owner(req);
-    const id = draftParams(req);
-    const draft = await ownedDraft(ownerId, id);
-    const body = z.object({ path: z.string().min(1).max(500), name: z.string().max(150).optional() }).parse(req.body);
-    let bytes: Buffer;
-    try {
-      const response = await fetch(runner(`/drafts/${id}/file?path=${encodeURIComponent(body.path)}`), {
-        headers: { "x-pi-runner-token": env.piRunnerToken },
-      });
-      if (!response.ok) throw new Error("无法读取工作区文件");
-      bytes = Buffer.from(await response.arrayBuffer());
-    } catch (error) {
-      return reply.code(400).send({ code: "PI_FILE_ERROR", message: error instanceof Error ? error.message : "无法读取工作区文件" });
-    }
-    if (bytes.length > 5 * 1024 * 1024) return reply.code(400).send({ code: "PI_FILE_TOO_LARGE", message: "文件超过 5 MB" });
-    const mime = detectImportMime(body.path, bytes);
-    if (!mime) {
-      return reply.code(400).send({
-        code: "UNSUPPORTED_IMPORT_FORMAT",
-        message: "摘星资料区仅支持文本、Markdown 及 JPG/PNG/WebP 图片；其它文件可直接由 Pi 在工作区读取",
-      });
-    }
-    const name = (body.name ?? body.path.split("/").at(-1) ?? "导入文件").replace(/[\\/\x00-\x1f\x7f]/g, "_").slice(0, 150);
-    const objectKey = randomUUID();
-    await storeMedia(objectKey, mime, bytes);
-    const file = await db.workspaceFile.create({ data: { draftId: id, name, mime } });
-    const version = await db.workspaceVersion.create({ data: {
-      fileId: file.id, version: 1, objectKey, size: bytes.length, draftRevision: draft.revision,
-    } });
-    await db.draft.update({ where: { id }, data: { workspaceVersion: { increment: 1 } } });
-    return { file: fileRef(file, version) };
-  });
-
-  // ---------- 网页终端 ----------
-  app.post("/v1/creation/pi/drafts/:id/terminal", async (req, reply) => {
-    const ownerId = await deps.owner(req);
-    const id = draftParams(req);
-    await ownedDraft(ownerId, id);
-    const body = z.object({ cols: z.number().int().min(20).max(400).optional(), rows: z.number().int().min(5).max(200).optional() })
-      .parse(req.body ?? {});
-    try {
-      return await callRunner(`/drafts/${id}/terminal`, { body: { ownerId, ...body } });
-    } catch (error) {
-      return forwardError(reply, error);
-    }
-  });
-
-  app.get("/v1/creation/pi/terminal/:terminalId/events", async (req, reply) => {
-    const ownerId = await deps.owner(req);
-    const terminalId = z.object({ terminalId: z.uuid() }).parse(req.params).terminalId;
-    const after = z.object({ after: z.coerce.number().int().min(0).optional() }).parse(req.query).after ?? 0;
-    const controller = new AbortController();
-    req.raw.on("close", () => controller.abort());
-    const upstream = await fetch(runner(`/terminal/${terminalId}/events?after=${after}&ownerId=${encodeURIComponent(ownerId)}`), {
-      headers: { "x-pi-runner-token": env.piRunnerToken, accept: "text/event-stream" }, signal: controller.signal,
-    }).catch(() => null);
-    if (!upstream) return reply.code(503).send({ code: "PI_RUNNER_UNAVAILABLE", message: "运行器暂时不可用" });
-    if (!upstream.ok || !upstream.body) {
-      return reply.code(upstream.status).send({ code: "PI_TERMINAL_UNAVAILABLE", message: "终端已关闭，请重新接管" });
-    }
-    reply.hijack();
-    reply.raw.writeHead(200, { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-cache, no-transform",
-      connection: "keep-alive", "x-accel-buffering": "no" });
-    const reader = upstream.body.getReader();
-    try {
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        reply.raw.write(Buffer.from(value));
-      }
-    } catch {
-      // 断开。
-    } finally {
-      reply.raw.end();
-    }
-  });
-
-  for (const action of ["input", "resize", "close"] as const) {
-    app.post(`/v1/creation/pi/terminal/:terminalId/${action}`, async (req, reply) => {
-      const ownerId = await deps.owner(req);
-      const terminalId = z.object({ terminalId: z.uuid() }).parse(req.params).terminalId;
-      try {
-        return await callRunner(`/terminal/${terminalId}/${action}`, { body: { ...(req.body as object ?? {}), ownerId } });
-      } catch (error) {
-        return forwardError(reply, error);
-      }
-    });
-  }
 }
 
 export async function syncFileToPiWorkspace(draftId: string, ownerId: string, path: string, bytes: Buffer): Promise<{
@@ -883,31 +924,6 @@ async function importSelected(ownerId: string, draftId: string, fileIds: string[
     body: { ownerId, refs: refs.map((ref) => ({ ...ref, body: ref.body.toString("base64") })) },
   });
   return refs.map(({ body: _body, ...ref }) => ref);
-}
-
-const IMPORTABLE_TEXT_EXTENSIONS = new Set([
-  ".md", ".markdown", ".txt", ".rtf", ".csv", ".tsv", ".json", ".jsonl",
-  ".yaml", ".yml", ".toml", ".ini", ".xml", ".html", ".htm", ".css", ".scss", ".less", ".log",
-  ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".rb", ".go", ".rs",
-  ".java", ".kt", ".c", ".cpp", ".h", ".hpp", ".cs", ".php", ".swift",
-  ".sql", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".graphql", ".prisma", ".vue", ".svelte",
-]);
-const IMPORTABLE_EXTENSIONLESS = new Set(["readme", "license", "makefile", "dockerfile", "changelog", "notes"]);
-
-function detectImportMime(path: string, bytes: Buffer): string | null {
-  const image = imageType(bytes);
-  if (image) return image;
-  const base = path.split("/").at(-1) ?? "";
-  const ext = extname(base).toLowerCase();
-  const isTextExt = ext ? IMPORTABLE_TEXT_EXTENSIONS.has(ext) : IMPORTABLE_EXTENSIONLESS.has(base.toLowerCase());
-  if (!isTextExt) return null;
-  if (bytes.includes(0)) return null;
-  try {
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    return null;
-  }
-  return ext === ".md" || ext === ".markdown" ? "text/markdown" : "text/plain";
 }
 
 function summarizeWorkspace(overview: { files?: { path: string; size: number }[]; directories?: string[] } | null): string[] {

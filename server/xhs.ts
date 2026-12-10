@@ -5,10 +5,9 @@ import http from "node:http";
 import https from "node:https";
 import { isIP } from "node:net";
 import { resolve } from "node:path";
-import { env } from "./config.js";
 
-const LINK_RE = /https?:\/\/[^\s<>"，。；！？”）]+/gu;
-const BARE_LINK_RE = /(?:^|[\s，。；！？”（）(【\[<>"'])((?:www\.xiaohongshu\.com|xiaohongshu\.com|xhslink\.com|xhslink\.cn)\/[^\s<>"，。；！？”）]+)/giu;
+const LINK_RE = /https?:\/\/[^\s<>"'，。；！？“”‘’（()\[\]【】《》「」『』：、]+/gu;
+const BARE_LINK_RE = /(?<![a-zA-Z0-9./@-])((?:www\.xiaohongshu\.com|xiaohongshu\.com|xhslink\.com|xhslink\.cn)\/[^\s<>"'，。；！？“”‘’（()\[\]【】《》「」『』：、]+)/giu;
 const NOTE_PATH_RE = /\/(?:explore|discovery\/item|user\/profile\/[^/]+)\/([a-zA-Z0-9]+)/;
 const PAGE_HOSTS = new Set(["www.xiaohongshu.com", "xiaohongshu.com", "xhslink.com", "xhslink.cn"]);
 const MEDIA_SUFFIXES = ["xhscdn.com", "xiaohongshu.com", "xiaohongshu.net"];
@@ -206,7 +205,7 @@ function parseValidatedUrl(raw: string, hostCheck: (host: string) => boolean, co
 }
 
 function tryAcceptXhsCandidate(candidate: string): string | null {
-  const cleaned = candidate.replace(/[.,;!?)\]}]+$/u, "");
+  const cleaned = candidate.replace(/[.,;!?)\]}：、，。；！？）】》”’」』']+$/u, "");
   let parsed: URL;
   try {
     parsed = new URL(cleaned);
@@ -233,13 +232,12 @@ export function extractXhsLink(text: string): string {
     const accepted = tryAcceptXhsCandidate(match);
     if (accepted) return accepted;
   }
-  if (!matches.length) {
-    for (const match of text.matchAll(BARE_LINK_RE)) {
-      const bare = match[1];
-      if (!bare) continue;
-      const accepted = tryAcceptXhsCandidate(`https://${bare}`);
-      if (accepted) return accepted;
-    }
+  const textWithoutUrls = text.replace(LINK_RE, " ");
+  for (const match of textWithoutUrls.matchAll(BARE_LINK_RE)) {
+    const bare = match[1];
+    if (!bare) continue;
+    const accepted = tryAcceptXhsCandidate(`https://${bare}`);
+    if (accepted) return accepted;
   }
   throw new XhsError(400, "INVALID_XHS_LINK", "未识别到有效的小红书笔记链接，请粘贴完整分享文案或小红书链接");
 }
@@ -417,7 +415,7 @@ export async function resolveXhsShortUrl(rawUrl: string): Promise<string> {
 }
 
 export function readCollectorToken(): string {
-  const fromEnv = (process.env.XHS_COLLECTOR_TOKEN ?? env.xhsCollectorToken).trim();
+  const fromEnv = (process.env.XHS_COLLECTOR_TOKEN ?? "").trim();
   if (fromEnv) return fromEnv;
   const tokenPath = resolve(".creation-collector", "collector.token");
   if (!existsSync(tokenPath)) return "";
@@ -466,212 +464,9 @@ export function parseCount(value: unknown): number | null {
   return Math.round(num * multiplier);
 }
 
-function asTextList(value: unknown): string[] {
-  if (Array.isArray(value)) {
-    return value.filter((item): item is string => typeof item === "string" && item.trim().length > 0).map((item) => item.trim());
-  }
-  if (typeof value === "string") {
-    return value.split(/\s+/).map((item) => item.trim()).filter(Boolean);
-  }
-  return [];
-}
-
-function normalizeTags(value: unknown): string[] {
-  const seen = new Set<string>();
-  const out: string[] = [];
-  for (const raw of asTextList(value)) {
-    const clean = raw.replace(/^[#＃]+|[#＃]+$/g, "").trim();
-    if (!clean || clean.length > 30 || seen.has(clean)) continue;
-    seen.add(clean);
-    out.push(clean);
-    if (out.length >= 10) break;
-  }
-  return out;
-}
-
-function asString(value: unknown): string {
-  return typeof value === "string" ? value.trim() : "";
-}
-
-function isSafeMediaUrl(raw: string): string | null {
-  try {
-    const parsed = parseValidatedUrl(raw, isAllowedXhsMediaHost);
-    return parsed.toString();
-  } catch {
-    return null;
-  }
-}
-
 export function formatReferenceText(title: string, body: string): string {
   const combined = [title.trim(), body.trim()].filter(Boolean).join("\n\n");
   return Array.from(combined).slice(0, 8000).join("");
-}
-
-function collectorBaseUrl(): string {
-  return (process.env.XHS_COLLECTOR_URL ?? env.xhsCollectorUrl).replace(/\/$/, "");
-}
-
-export async function checkCollectorHealth(): Promise<boolean> {
-  const token = readCollectorToken();
-  if (!token) return false;
-  try {
-    const res = await fetch(`${collectorBaseUrl()}/health`, {
-      headers: { "x-collector-token": token },
-      signal: AbortSignal.timeout(1000),
-      redirect: "error",
-    });
-    if (!res.ok) return false;
-    const json = await res.json().catch(() => null) as { status?: string } | null;
-    return json?.status === "ok";
-  } catch {
-    return false;
-  }
-}
-
-async function callCollectorDetail(
-  resolvedUrl: string,
-  token: string,
-): Promise<{ data: Record<string, unknown>; errorCode?: string }> {
-  let response: Response;
-  try {
-    response = await fetch(`${collectorBaseUrl()}/xhs/detail`, {
-      method: "POST",
-      headers: { "content-type": "application/json", "x-collector-token": token },
-      body: JSON.stringify({ url: resolvedUrl, download: false, check_record: false, cookie: "" }),
-      signal: AbortSignal.timeout(45_000),
-      redirect: "error",
-    });
-  } catch {
-    throw new XhsError(503, "XHS_COLLECTOR_UNAVAILABLE", "小红书采集服务不可用或响应超时，请确认采集服务已运行。");
-  }
-
-  if (response.status === 400) {
-    throw new XhsError(400, "INVALID_XHS_LINK", "仅支持解析有效的小红书笔记链接。");
-  }
-  if (response.status === 403) {
-    throw new XhsError(503, "XHS_COLLECTOR_AUTH_FAILED", "小红书采集服务内部鉴权失败，请检查配置后重试。");
-  }
-  if (!response.ok) {
-    throw new XhsError(502, "XHS_COLLECTOR_ERROR", `小红书采集服务返回异常（HTTP ${response.status}）。`);
-  }
-
-  const envelope = await response.json().catch(() => null) as {
-    data?: Record<string, unknown>;
-    error_code?: string;
-  } | null;
-  if (!envelope) {
-    throw new XhsError(502, "PARSE_FAILED", "小红书采集响应格式异常，请稍后重试。");
-  }
-  if (envelope.error_code) {
-    return { data: envelope.data ?? {}, errorCode: envelope.error_code };
-  }
-
-  const data = envelope.data ?? {};
-  if (!asString(data["作品ID"])) {
-    return { data, errorCode: "page_unrecognized" };
-  }
-  return { data };
-}
-
-export async function parseXhsNote(rawText: string): Promise<ParsedXhsNote> {
-  const extracted = extractXhsLink(rawText);
-  const resolvedUrl = await resolveXhsShortUrl(extracted);
-  const token = readCollectorToken();
-  if (!token) {
-    throw new XhsError(503, "XHS_COLLECTOR_UNAVAILABLE", "小红书采集服务尚未启动，请先运行 npm run dev 或 npm run dev:collector");
-  }
-
-  let detail = await callCollectorDetail(resolvedUrl, token);
-  if (detail.errorCode) {
-    const parsedResolved = new URL(resolvedUrl);
-    const hasShareToken = parsedResolved.searchParams.has("xsec_token");
-    const noteIdMatch = parsedResolved.pathname.match(NOTE_PATH_RE);
-    const fallbackCodes = new Set(["missing_share_token", "page_unrecognized", "note_unavailable"]);
-    if (
-      !hasShareToken &&
-      noteIdMatch?.[1] &&
-      !parsedResolved.pathname.startsWith("/discovery/item/") &&
-      fallbackCodes.has(detail.errorCode)
-    ) {
-      const fallbackUrl = `https://www.xiaohongshu.com/discovery/item/${noteIdMatch[1]}`;
-      const fallbackDetail = await callCollectorDetail(fallbackUrl, token);
-      if (!fallbackDetail.errorCode) {
-        detail = fallbackDetail;
-      } else {
-        const mappedCode = (fallbackDetail.errorCode === "page_unrecognized" || fallbackDetail.errorCode === "note_unavailable")
-          ? "missing_share_token"
-          : fallbackDetail.errorCode;
-        throw mapCollectionError(mappedCode);
-      }
-    } else {
-      throw mapCollectionError(detail.errorCode);
-    }
-  }
-
-  const data = detail.data;
-  const noteId = asString(data["作品ID"]);
-
-  const title = asString(data["作品标题"]);
-  const body = asString(data["作品描述"]);
-  const tags = normalizeTags(data["作品标签"]);
-  const noteType: "image" | "video" = asString(data["作品类型"]).includes("视频") ? "video" : "image";
-  const author = asString(data["作者昵称"]);
-  const authorId = asString(data["作者ID"]);
-  const publishedAt = asString(data["发布时间"]);
-  const likes = parseCount(data["点赞数量"]);
-  const favorites = parseCount(data["收藏数量"]);
-  const comments = parseCount(data["评论数量"]);
-  const shares = parseCount(data["分享数量"]);
-
-  const downloads = asTextList(data["下载地址"]).map(isSafeMediaUrl).filter((url): url is string => Boolean(url));
-  const coverUrl = isSafeMediaUrl(asString(data["封面地址"]));
-  const images: ReferenceImage[] = [];
-  if (noteType === "video") {
-    if (coverUrl) images.push({ url: coverUrl, sig: signMediaUrl(coverUrl), role: "cover" });
-  } else {
-    for (const url of downloads.slice(0, 20)) {
-      images.push({ url, sig: signMediaUrl(url), role: "media" });
-    }
-  }
-  const videoUrl = noteType === "video" ? (downloads[0] ?? null) : null;
-  const canonicalUrl = `https://www.xiaohongshu.com/explore/${encodeURIComponent(noteId)}`;
-  const referenceText = formatReferenceText(title, body);
-  const referenceTitle = Array.from(title || body.split("\n")[0] || "小红书参考笔记").slice(0, 200).join("");
-  const meta: ReferenceMeta = {
-    platform: "xiaohongshu",
-    noteId,
-    url: canonicalUrl,
-    noteType,
-    author: Array.from(author).slice(0, 100).join(""),
-    publishedAt: Array.from(publishedAt).slice(0, 64).join(""),
-    likes,
-    favorites,
-    comments,
-    shares,
-    images,
-  };
-
-  return {
-    noteId,
-    url: canonicalUrl,
-    title,
-    body,
-    tags,
-    noteType,
-    author,
-    authorId,
-    publishedAt,
-    likes,
-    favorites,
-    comments,
-    shares,
-    images,
-    videoUrl,
-    referenceText,
-    referenceTitle,
-    referenceTags: tags,
-    meta,
-  };
 }
 
 function detectImageMime(bytes: Buffer): string | null {
@@ -691,7 +486,12 @@ export async function fetchXhsMediaImage(
   if (!verifyMediaSignature(url, sig)) {
     throw new XhsError(403, "INVALID_MEDIA_SIGNATURE", "参考图片预览签名无效或已失效，请重新解析链接。");
   }
+  return fetchCapturedXhsImage(url, maxBytes);
+}
+
+export async function fetchCapturedXhsImage(url: string, maxBytes: number): Promise<{ bytes: Buffer; mime: string }> {
   const parsed = parseValidatedUrl(url, isAllowedXhsMediaHost, "INVALID_MEDIA_URL");
+  parsed.protocol = "https:";
   const response = await pinnedRequest(parsed.toString(), {
     hostCheck: isAllowedXhsMediaHost,
     headers: {
@@ -724,4 +524,186 @@ export async function fetchXhsMediaImage(
     throw new XhsError(502, "INVALID_MEDIA_TYPE", "远程响应不是可支持的 JPG/PNG/WebP/GIF 图片。");
   }
   return { bytes: response.body, mime: detectedMime };
+}
+
+export type DirectParsedXhsNote = {
+  noteId: string;
+  url: string;
+  title: string;
+  content: string;
+  author: string;
+  likes: number | null;
+  favorites: number | null;
+  comments: number | null;
+  shares: number | null;
+  tags: string[];
+  imageUrls: string[];
+  noteType: "image" | "video";
+};
+
+function decodeHtmlAttr(raw: string): string {
+  return raw
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .trim();
+}
+
+function readMetaContent(html: string, key: string): string {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const patterns = [
+    new RegExp(`<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']*)["']`, "i"),
+    new RegExp(`<meta[^>]+content=["']([^"']*)["'][^>]+(?:property|name)=["']${escaped}["']`, "i"),
+  ];
+  for (const pattern of patterns) {
+    const match = html.match(pattern);
+    if (match?.[1]) return decodeHtmlAttr(match[1]);
+  }
+  return "";
+}
+
+function readMetaList(html: string, key: string): string[] {
+  const escaped = key.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const re = new RegExp(
+    `<meta[^>]+(?:property|name)=["']${escaped}["'][^>]+content=["']([^"']+)["']|<meta[^>]+content=["']([^"']+)["'][^>]+(?:property|name)=["']${escaped}["']`,
+    "gi",
+  );
+  const out: string[] = [];
+  for (const match of html.matchAll(re)) {
+    const val = decodeHtmlAttr(match[1] ?? match[2] ?? "");
+    if (val) out.push(val);
+  }
+  return out;
+}
+
+function extractInitialStateJson(html: string): Record<string, unknown> | null {
+  const marker = "window.__INITIAL_STATE__=";
+  const start = html.indexOf(marker);
+  if (start === -1) return null;
+  const from = start + marker.length;
+  const end = html.indexOf("</script>", from);
+  if (end === -1) return null;
+  const raw = html.slice(from, end).trim().replace(/;+$/, "");
+  if (!raw) return null;
+  try {
+    const sanitized = raw.replace(/:\s*undefined\b/g, ":null").replace(/,\s*undefined\b/g, ",null");
+    const parsed = JSON.parse(sanitized) as unknown;
+    return parsed && typeof parsed === "object" && !Array.isArray(parsed)
+      ? (parsed as Record<string, unknown>)
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchXhsNoteByUrl(rawInput: string): Promise<DirectParsedXhsNote> {
+  const extracted = extractXhsLink(rawInput);
+  const resolved = await resolveXhsShortUrl(extracted);
+  const resolvedParsed = parseValidatedUrl(resolved, isAllowedXhsPageHost, "INVALID_XHS_LINK");
+  const noteMatch = resolvedParsed.pathname.match(NOTE_PATH_RE);
+  if (!noteMatch?.[1]) {
+    throw new XhsError(400, "INVALID_XHS_LINK", "未能从链接中识别出小红书笔记 ID。");
+  }
+  const noteId = noteMatch[1].toLowerCase();
+
+  const res = await pinnedRequest(resolved, {
+    hostCheck: isAllowedXhsPageHost,
+    headers: {
+      "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36",
+      Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+      "Accept-Language": "zh-CN,zh;q=0.9,en;q=0.8",
+      Referer: "https://www.xiaohongshu.com/",
+    },
+    timeoutMs: 15_000,
+    maxBytes: 4 * 1024 * 1024,
+    maxRedirects: 6,
+  });
+
+  if (res.status === 401) throw mapCollectionError("login_required");
+  if (res.status === 403) throw mapCollectionError("access_restricted");
+  if (res.status === 404 || res.status === 410) throw mapCollectionError("note_unavailable");
+  if (res.status === 429) throw mapCollectionError("rate_limited");
+  if (res.status < 200 || res.status >= 400) throw mapCollectionError("upstream_error");
+
+  const finalParsed = parseValidatedUrl(res.finalUrl, isAllowedXhsPageHost, "INVALID_XHS_LINK");
+  if (finalParsed.pathname.startsWith("/login") || finalParsed.pathname.startsWith("/signin")) {
+    throw mapCollectionError("login_required");
+  }
+  if (finalParsed.pathname.includes("/404")) {
+    throw resolvedParsed.search.includes("xsec_token=")
+      ? mapCollectionError("note_unavailable")
+      : mapCollectionError("missing_share_token");
+  }
+
+  const html = res.body.toString("utf8");
+  const state = extractInitialStateJson(html);
+  const noteSection = (state?.note as Record<string, unknown> | undefined) ?? undefined;
+  const noteDetailMap = (noteSection?.noteDetailMap as Record<string, unknown> | undefined) ?? undefined;
+  const entry =
+    (noteDetailMap?.[noteId] as Record<string, unknown> | undefined) ??
+    (noteDetailMap ? (Object.values(noteDetailMap)[0] as Record<string, unknown> | undefined) : undefined);
+  const note = (entry?.note as Record<string, unknown> | undefined) ?? undefined;
+
+  const metaTitle = readMetaContent(html, "og:title").replace(/\s*[-–|｜]\s*小红书\s*$/, "").trim();
+  const metaDesc = readMetaContent(html, "description") || readMetaContent(html, "og:description");
+  const metaImages = readMetaList(html, "og:image");
+
+  const title = (typeof note?.title === "string" ? note.title.trim() : "") || metaTitle;
+  const content = (typeof note?.desc === "string" ? note.desc.trim() : "") || metaDesc;
+  const userObj = (note?.user as Record<string, unknown> | undefined) ?? undefined;
+  const author = typeof userObj?.nickname === "string" ? userObj.nickname.trim() : "";
+  const interact = (note?.interactInfo as Record<string, unknown> | undefined) ?? undefined;
+
+  const rawTagList = Array.isArray(note?.tagList) ? note.tagList : [];
+  const tags = rawTagList
+    .map((item) => (item && typeof item === "object" && typeof (item as { name?: unknown }).name === "string"
+      ? (item as { name: string }).name.trim()
+      : ""))
+    .filter(Boolean);
+
+  const rawImageList = Array.isArray(note?.imageList) ? note.imageList : [];
+  const stateImages = rawImageList
+    .map((img) => {
+      if (!img || typeof img !== "object") return "";
+      const obj = img as Record<string, unknown>;
+      return (typeof obj.urlDefault === "string" && obj.urlDefault) ||
+        (typeof obj.urlPre === "string" && obj.urlPre) ||
+        (typeof obj.url === "string" && obj.url) ||
+        "";
+    })
+    .filter(Boolean);
+
+  const imageUrls = [...new Set([...stateImages, ...metaImages])]
+    .map((u) => u.replace(/^http:/i, "https:"))
+    .filter((u) => {
+      try {
+        return isAllowedXhsMediaHost(new URL(u).hostname);
+      } catch {
+        return false;
+      }
+    })
+    .slice(0, 18);
+
+  if (!title && !content && !imageUrls.length) {
+    throw resolvedParsed.search.includes("xsec_token=")
+      ? mapCollectionError("login_required")
+      : mapCollectionError("missing_share_token");
+  }
+
+  return {
+    noteId,
+    url: `https://www.xiaohongshu.com/explore/${noteId}`,
+    title: title || content.split("\n")[0]?.slice(0, 200) || "小红书笔记",
+    content,
+    author,
+    likes: parseCount(interact?.likedCount),
+    favorites: parseCount(interact?.collectedCount),
+    comments: parseCount(interact?.commentCount),
+    shares: parseCount(interact?.shareCount),
+    tags,
+    imageUrls,
+    noteType: note?.type === "video" ? "video" : "image",
+  };
 }

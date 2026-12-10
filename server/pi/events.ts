@@ -24,6 +24,7 @@ export class PiEventLog {
   private readonly listeners = new Set<Listener>();
   private readonly closeListeners = new Set<() => void>();
   private readonly requests = new Map<string, PiEventRecord>();
+  private readonly unreportedOutcomes = new Map<string, PiEventRecord>();
   private readonly userMessages = new Map<string, string>();
   private writes: Promise<unknown> = Promise.resolve();
   private writeError?: unknown;
@@ -92,7 +93,14 @@ export class PiEventLog {
   }
 
   private push(record: PiEventRecord) {
-    if (record.type === "request" && typeof record.data.requestId === "string") this.requests.set(record.data.requestId, record);
+    if (typeof record.data.requestId === "string") {
+      if (record.type === "request") {
+        this.requests.set(record.data.requestId, record);
+        if (record.data.settlementTracked === true) this.unreportedOutcomes.set(record.data.requestId, record);
+      } else if (record.type === "request_written") {
+        this.unreportedOutcomes.delete(record.data.requestId);
+      }
+    }
     if (record.type === "user_message" && typeof record.data.sessionId === "string" &&
       typeof record.data.timestamp === "number" && typeof record.data.text === "string") {
       this.userMessages.set(`${record.data.sessionId}:${record.data.timestamp}`, record.data.text);
@@ -107,6 +115,10 @@ export class PiEventLog {
 
   unfinishedRequests() {
     return Array.from(this.requests.values()).filter(({ data }) => data.status === "running" || data.status === "waiting");
+  }
+
+  pendingRequestOutcomes() {
+    return [...this.unreportedOutcomes.values()];
   }
 
   userText(sessionId: string, timestamp: number) {

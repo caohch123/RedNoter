@@ -38,3 +38,36 @@ export function piImageBatchIdentity(draftId: string, ownerId: string, approval:
   const runIds = items.map((_, index) => index === 0 ? approvalId : deterministicUuid(["pi-image-run", approvalId, index]));
   return { fingerprint, runIds };
 }
+
+export const piVideoItemSchema = z.object({
+  label: z.string().trim().min(1).max(80).default("AI 视频").describe("在预览卡片中显示的简短标题"),
+  mode: z.enum(["textToVideo", "imageToVideo"]).default("textToVideo").describe("生成模式：textToVideo 为文生视频；imageToVideo 为图生视频（以当前封面或首张配图作为首帧）"),
+  prompt: z.string().trim().min(1).max(2000).describe("描述视频镜头运动、主体动作、光影氛围与节奏"),
+  duration: z.union([z.literal(5), z.literal(10)]).default(5).describe("视频时长（秒），可选 5 或 10，默认 5"),
+  ratio: z.enum(["9:16", "16:9", "1:1", "3:4"]).default("9:16").describe("画面比例（仅文生视频生效，竖屏小红书默认 9:16）"),
+  sourceCoverId: z.uuid().optional().describe("可选首帧图片 ID，图生视频默认使用当前封面或首张配图"),
+});
+
+export const piVideoApprovalSchema = z.object({
+  sessionId: z.string().min(1).max(200),
+  turnRequestId: z.uuid(),
+  revision: z.number().int().nonnegative(),
+  approvalId: z.uuid(),
+  item: piVideoItemSchema,
+});
+
+export type PiVideoItem = z.infer<typeof piVideoItemSchema>;
+export type PiVideoApproval = z.infer<typeof piVideoApprovalSchema>;
+
+export function piVideoApprovalId(draftId: string, sessionId: string, turnRequestId: string, toolCallId: string) {
+  return deterministicUuid(["pi-video-approval", draftId, sessionId, turnRequestId, toolCallId]);
+}
+
+export function piVideoIdentity(draftId: string, ownerId: string, approval: PiVideoApproval) {
+  const { sessionId, turnRequestId, revision, approvalId, item } = approval;
+  const fingerprint = createHash("sha256").update(JSON.stringify([
+    "pi-video-approval", ownerId, draftId, sessionId, turnRequestId, revision, approvalId,
+    item.mode, item.label, item.prompt, item.duration, item.ratio, item.sourceCoverId ?? null,
+  ])).digest("hex");
+  return { fingerprint, runId: approvalId };
+}

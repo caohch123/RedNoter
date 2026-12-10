@@ -1,9 +1,3 @@
-import { NextResponse } from "next/server";
-import { SESSION_COOKIE } from "@/lib/api/types";
+import { service } from "@/lib/creation-service";
 
-// MOCK：POST /api/auth/logout
-export async function POST() {
-  const res = new NextResponse(null, { status: 204 });
-  res.cookies.delete(SESSION_COOKIE);
-  return res;
-}
+export const POST = (request: Request) => service(request, "/v1/auth/logout");

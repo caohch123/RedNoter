@@ -3,6 +3,7 @@ import type { ModelProfile } from "@prisma/client";
 import { z } from "zod";
 import { db, env } from "./config.js";
 import { capability, type Capability } from "./domain.js";
+import { recordAudit } from "./operations.js";
 
 export const presets: Record<Capability, string> = {
   text: "qwen-plus", cover: "wan2.7-image", textToVideo: "wan2.7-t2v", imageToVideo: "wan2.7-i2v", vision: "",
@@ -76,11 +77,16 @@ export async function saveProfile(kind: Capability, input: ModelInput, ownerId: 
   if (!key) throw new Error("MODEL_CREDENTIAL_REQUIRED");
   const previousWindow = reused?.capability === kind && reused.modelId === input.modelId && reused.baseUrl === baseUrl
     ? reused.contextWindow : null;
-  return db.modelProfile.create({ data: {
-    capability: kind, provider: input.provider, modelId: input.modelId, baseUrl,
-    contextWindow: kind === "text" || kind === "vision" ? input.contextWindow === undefined ? previousWindow : input.contextWindow : null,
-    encryptedKey: seal(key, baseUrl), updatedBy: ownerId,
-  } });
+  return db.$transaction(async (tx) => {
+    const profile = await tx.modelProfile.create({ data: {
+      capability: kind, provider: input.provider, modelId: input.modelId, baseUrl,
+      contextWindow: kind === "text" || kind === "vision" ? input.contextWindow === undefined ? previousWindow : input.contextWindow : null,
+      encryptedKey: seal(key, baseUrl), updatedBy: ownerId,
+    } });
+    await recordAudit(tx, { actorId: ownerId, action: "models.update", targetType: "model-profile", targetId: profile.id,
+      details: { capability: kind, provider: input.provider, modelId: input.modelId } });
+    return profile;
+  });
 }
 
 export function credentials(profile: ModelProfile): Resolved {

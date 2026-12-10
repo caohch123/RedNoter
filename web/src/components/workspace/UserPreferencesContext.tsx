@@ -10,7 +10,7 @@ import {
 import { useCurrentUser } from "./CurrentUser";
 import { WorkspaceSettingsModal } from "./WorkspaceSettingsModal";
 
-export type SettingsModule = "create" | "topics" | "assets" | "publish";
+export type SettingsModule = "create" | "topics" | "assets" | "publish" | "credits";
 export type CreateSettingsSubTab = "brief" | "chat" | "canvas";
 export type SettingsTarget = {
   module: SettingsModule;

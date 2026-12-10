@@ -20,13 +20,13 @@ export const WORKSPACE_MODULES: WorkspaceModule[] = [
   {
     slug: "topics",
     name: "话题追踪",
-    desc: "实时热门话题与笔记，支持分类刷新。",
+    desc: "采集和导入小红书帖子，按分类浏览并收藏。",
     ready: true,
   },
   {
     slug: "assets",
     name: "素材库",
-    desc: "图片、视频、文案、标题、标签结构化存储。",
+    desc: "查看收藏的原帖、标题、正文和图片，选取正文用于仿写。",
     ready: true,
   },
   {

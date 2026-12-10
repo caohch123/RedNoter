@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { ArrowRight } from "lucide-react";
-import { StarMark } from "@/components/ui/Logo";
-import { btnPrimary, btnSecondary } from "@/components/ui/styles";
+import { StarMark } from "@/components/marketing/ui/Logo";
+import { btnPrimary, btnSecondary } from "@/components/marketing/ui/styles";
 import type { WallPost } from "@/lib/site/types";
 import { HeroWall } from "./HeroWall";
 

@@ -3,10 +3,10 @@
 import { useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import Link from "next/link";
 import { Heart, X } from "lucide-react";
-import { Avatar } from "@/components/ui/Avatar";
-import { FadeImage as Image } from "@/components/ui/FadeImage";
-import { StarMark } from "@/components/ui/Logo";
-import { btnPrimary, btnSecondary } from "@/components/ui/styles";
+import { Avatar } from "@/components/marketing/ui/Avatar";
+import { FadeImage as Image } from "@/components/marketing/ui/FadeImage";
+import { StarMark } from "@/components/marketing/ui/Logo";
+import { btnPrimary, btnSecondary } from "@/components/marketing/ui/styles";
 import type { Post } from "@/lib/marketing/showcase";
 import { TitleIdeas } from "./TitleIdeas";
 

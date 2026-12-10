@@ -136,7 +136,7 @@ test("UiBridge askUser 支持多题结构化回答、推荐默认项回填、取
   assert.ok(counts.includes(1) && counts.at(-1) === 0);
 });
 
-test("star_ask_user 与 star_stage_note 工具返回中文摘要并记录改前 Diff 元数据", async () => {
+test("star_ask_user、star_confirm_plan 和 star_stage_note 保留对齐结果与改稿上下文", async () => {
   type RegisteredTool = {
     name: string;
     execute: (id: string, params: unknown, signal?: unknown, onUpdate?: unknown, ctx?: unknown) => Promise<{
@@ -145,6 +145,7 @@ test("star_ask_user 与 star_stage_note 工具返回中文摘要并记录改前 
   };
   const tools = new Map<string, RegisteredTool>();
   let stagedPayload: Record<string, unknown> | undefined;
+  const ui = createUiContext(() => undefined);
 
   const extension = createStarExtension({
     draftId: "11111111-1111-4111-8111-111111111111",
@@ -169,6 +170,7 @@ test("star_ask_user 与 star_stage_note 工具返回中文摘要并记录改前 
       assert.equal(input.questions[0].options?.[0].recommended, true);
       return { answers: { angle: input.questions[0].options![0].label }, useRecommended: true };
     },
+    confirmPlan: (input, signal) => ui.confirmPlan(input, signal),
   });
 
   extension.factory({
@@ -190,6 +192,25 @@ test("star_ask_user 与 star_stage_note 工具返回中文摘要并记录改前 
   const parsedAsk = JSON.parse(askResult.content[0].text) as { formattedSummary: string; useRecommended: boolean };
   assert.equal(parsedAsk.useRecommended, true);
   assert.match(parsedAsk.formattedSummary, /主打什么角度？：通勤装下 13 寸电脑/);
+
+  const planTool = tools.get("star_confirm_plan")!;
+  const original = { title: "拍摄方案", steps: ["拍摄通勤实景", "整理图文笔记"] };
+  const pendingPlan = planTool.execute("plan-edit", original);
+  const [planRequest] = ui.pendingRequests();
+  assert.equal(planRequest.method, "plan");
+  assert.deepEqual(planRequest.planSteps, original.steps);
+  assert.throws(() => ui.respond(planRequest.id, { confirmed: true, planSteps: [" "] }));
+  assert.equal(ui.pendingCount(), 1);
+  const planSteps = ["  拍摄室内细节  ", "制作 3 张对比卡片", "整理图文笔记"];
+  assert.equal(ui.respond(planRequest.id, { confirmed: true, planSteps }), true);
+  assert.deepEqual(JSON.parse((await pendingPlan).content[0].text), {
+    approved: true, steps: planSteps.map((step) => step.trim()),
+  });
+
+  const pendingCancel = planTool.execute("plan-cancel", original);
+  const [cancelRequest] = ui.pendingRequests();
+  assert.equal(ui.respond(cancelRequest.id, { cancelled: true }), true);
+  assert.deepEqual(JSON.parse((await pendingCancel).content[0].text), { approved: false });
 
   const stageTool = tools.get("star_stage_note")!;
   await stageTool.execute("c2", {
@@ -346,11 +367,17 @@ test("Pi 局部候选保留无关手改，找不到唯一原文时报告冲突",
   assert.equal(resolvePiStagePatch(current, { ...resultWithEdits, patch: { body: "不符合 edits 的整篇正文" } }, true), null);
 });
 
-test("Pi 过期整篇候选需要重生成，过期字段候选仅修改仍匹配基线的字段", () => {
+test("Pi 候选只在要变动的字段与基线匹配时跨版本应用", () => {
   const draft = { title: "当前标题", body: "当前正文", tags: ["当前标签"] };
   const replacement = { message: "整篇改写", before: { body: draft.body }, patch: { body: "候选正文" } };
   assert.deepEqual(resolvePiStagePatch(draft, replacement, false), replacement.patch);
-  assert.equal(resolvePiStagePatch(draft, replacement, true), null);
+  assert.deepEqual(resolvePiStagePatch(draft, replacement, true), replacement.patch);
+  assert.equal(resolvePiStagePatch({ ...draft, body: "用户先修改了正文" }, replacement, true), null);
+  assert.equal(resolvePiStagePatch(draft, { ...replacement, before: undefined }, true), null);
+  const empty = { title: "", body: "", tags: [] };
+  const first = { message: "首次起稿", before: empty,
+    patch: { title: "候选标题", body: "候选正文", tags: ["候选标签"] } };
+  assert.deepEqual(resolvePiStagePatch(empty, first, true), first.patch);
   const metadata = { message: "只改标题与标签", before: { title: draft.title, tags: draft.tags },
     patch: { title: "候选标题", tags: ["候选标签"] } };
   assert.deepEqual(resolvePiStagePatch(draft, metadata, true), metadata.patch);

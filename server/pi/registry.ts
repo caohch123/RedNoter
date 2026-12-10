@@ -1,5 +1,14 @@
 import { PiEventLog } from "./events.js";
-import { generateImages, parseXhsNote, readNote, renderCards, stageNote } from "./internal.js";
+import {
+  generateImages,
+  generateVideo,
+  importMaterialToDraft,
+  readNote,
+  renderCards,
+  searchMaterials,
+  searchTopics,
+  stageNote,
+} from "./internal.js";
 import { DraftSession, type RequestOutcome } from "./session.js";
 import { draftPaths } from "./workspace.js";
 import { env } from "../config.js";
@@ -55,7 +64,10 @@ export function ensureSession(ref: DraftRef) {
       stageNote: (input) => stageNote(ref.ownerId, ref.draftId, input),
       renderCards: (input) => renderCards(ref.ownerId, ref.draftId, input),
       generateImages: (input) => generateImages(ref.ownerId, ref.draftId, input),
-      parseXhsNote: (input) => parseXhsNote(ref.ownerId, ref.draftId, input),
+      generateVideo: (input) => generateVideo(ref.ownerId, ref.draftId, input),
+      searchMaterials: (input) => searchMaterials(ref.ownerId, ref.draftId, input),
+      searchTopics: (input) => searchTopics(ref.ownerId, ref.draftId, input),
+      importMaterial: (input) => importMaterialToDraft(ref.ownerId, ref.draftId, input),
     },
   });
   const entry = { session, log, touchedAt: Date.now() };

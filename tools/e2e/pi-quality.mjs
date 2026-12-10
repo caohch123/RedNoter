@@ -5,7 +5,7 @@
  *   1. 模型实际收到的输入里有没有用户确认的事实和最新人群；
  *   2. 候选稿有没有用上事实、有没有编造没依据的细节；
  *   3. 说「只改开头」时，范围外的段落是不是逐字没变；
- *   4. 生成期间用户手动改稿，应用旧候选时会不会冲突、人工修改会不会丢；
+ *   4. 生成期间用户手动改稿，重叠的修改会不会拦下，互不重叠的修改能否合并；
  *   5. 换一组数字再跑一遍，上一稿的事实不能漏进这一稿。
  *
  * 跑法：node tools/e2e/pi-quality.mjs
@@ -13,7 +13,8 @@
  * 结构性问题直接失败（退出码 1）；事实命中、无依据陈述这类跟模型表现相关的只记录。
  */
 import { randomUUID } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, readFile, readdir, writeFile } from "node:fs/promises";
+import { join } from "node:path";
 import { env } from "node:process";
 
 const ORIGIN = env.APP_ORIGIN ?? "http://localhost:3000";
@@ -48,7 +49,7 @@ const SCENARIOS = [
     topic: "轻量通勤托特包",
     category: "通勤箱包",
     forbidden: [],
-    manual: (body) => body.replace("两个内袋", "三个内袋"),
+    manual: (body) => body.replace(/(?:两个|2\s*个)(内袋|侧袋)/u, "三个$1"),
     manualProbe: "三个内袋",
     manualLabel: "把「两个内袋」改成「三个内袋」",
   },
@@ -120,22 +121,21 @@ async function waitFor(fn, timeout = 180_000, interval = 500) {
   }
 }
 
-/** 从运行器事件日志里取「模型实际收到的提示」，也就是这一轮的用户消息全文。 */
+/** 浏览器事件只保留用户输入，使用本次测试草稿的私有会话记录检查模型上下文。 */
 async function promptText(draftId, since) {
-  const file = `${ROOT}/events/${draftId}.jsonl`;
-  const raw = await readFile(file, "utf8").catch(() => "");
-  const lines = raw.trim().split("\n").filter(Boolean).map((line) => JSON.parse(line));
-  for (const record of lines.slice().reverse()) {
-    if (record.type !== "session") continue;
-    if (Number(record.at) < since) continue;
-    const inner = record.data?.event;
-    if (inner?.type !== "message_end") continue;
-    const message = inner.message;
-    if (message?.role !== "user") continue;
-    const content = message.content;
-    return Array.isArray(content)
-      ? content.flatMap((part) => (part?.type === "text" ? [part.text] : [])).join("\n")
-      : String(content ?? "");
+  const directory = join(ROOT, "sessions", draftId);
+  const files = (await readdir(directory).catch(() => [])).filter((file) => file.endsWith(".jsonl")).sort().reverse();
+  for (const file of files) {
+    const raw = await readFile(join(directory, file), "utf8").catch(() => "");
+    for (const line of raw.trim().split("\n").reverse()) {
+      let record;
+      try { record = JSON.parse(line); } catch { continue; }
+      if (record.type !== "message" || record.message?.role !== "user" || Date.parse(record.timestamp) < since) continue;
+      const content = record.message.content;
+      return Array.isArray(content)
+        ? content.flatMap((part) => (part?.type === "text" ? [part.text] : [])).join("\n")
+        : String(content ?? "");
+    }
   }
   return null;
 }
@@ -161,9 +161,24 @@ async function idle(api, draftId) {
 }
 
 async function candidate(api, draftId, since) {
+  const answered = new Set();
   return waitFor(async () => {
     const detail = await api(`/drafts/${draftId}`);
-    return detail.runs.find((run) => run.result?.patch && new Date(run.createdAt).getTime() >= since) ?? null;
+    const run = detail.runs.find((run) => run.result?.patch && new Date(run.createdAt).getTime() >= since);
+    if (run) return run;
+    const snapshot = await api(`/pi/drafts/${draftId}/state`).catch(() => null);
+    if (snapshot?.state?.pendingUi) {
+      const raw = await readFile(join(ROOT, "events", `${draftId}.jsonl`), "utf8").catch(() => "");
+      for (const line of raw.trim().split("\n")) {
+        let event;
+        try { event = JSON.parse(line); } catch { continue; }
+        if (event.type !== "ui" || Number(event.at) < since || event.data?.method !== "ask" || answered.has(event.data.id)) continue;
+        answered.add(event.data.id);
+        await api(`/pi/drafts/${draftId}/answer`, { method: "POST", body: { id: event.data.id, useRecommended: true } });
+        note("回应测试草稿的需求对齐卡片", "按推荐选项继续");
+      }
+    }
+    return null;
   });
 }
 
@@ -217,7 +232,10 @@ async function apply(runId, revision) {
 const start1 = Date.now();
 await api(`/pi/drafts/${draftId}/prompt`, {
   method: "POST",
-  body: { text: "按当前创作设置生成一篇完整笔记。", mode: "send", requestId: randomUUID(), kind: "generate" },
+  body: {
+    text: "按当前创作设置直接生成一篇 180–240 字的完整笔记。只有已确认的两条属于个人体验。可以补充通用选择建议，避免虚构数据，不需要补问。",
+    mode: "send", requestId: randomUUID(), kind: "generate",
+  },
 });
 const composed = await waitFor(() => promptText(draftId, start1), 120_000);
 check("模型收到了提示", Boolean(composed), "事件日志里没有这一轮的用户消息");
@@ -298,18 +316,29 @@ const third = await candidate(api, draftId, start3);
 check("并发场景下候选仍然生成", Boolean(third), "120 秒内没有候选");
 check("候选绑定的是人工修改前的版本", third.baseRevision === draft.revision && third.baseRevision < manual.revision,
   `候选基于 ${third.baseRevision}，人工版本 ${manual.revision}`);
-let conflict = null;
-try {
-  await api(`/runs/${third.id}/apply`, { method: "POST", body: { revision: manual.revision } });
-} catch (error) {
-  conflict = error instanceof Error ? error.message : String(error);
+const edits = third.result.edits ?? [];
+const mergeable = edits.length > 0 && edits.every((edit) => manual.data.body.split(edit.find).length === 2);
+const conflictedBody = mergeable
+  ? manual.data.body.replace(edits[0].find, "这句先按人工意见改，等待编辑复核。")
+  : manual.data.body;
+const overlapping = mergeable
+  ? await api(`/drafts/${draftId}`, { method: "PATCH", body: { revision: manual.revision, data: { ...manual.data, body: conflictedBody } } })
+  : manual;
+let conflict;
+try { await apply(third.id, overlapping.revision); } catch (error) { conflict = error.message; }
+check("候选与人工修改发生重叠时拒绝覆盖", /409|REVISION/.test(String(conflict)), String(conflict).slice(0, 160));
+let afterConflict = await api(`/drafts/${draftId}`);
+check("冲突后保留人工正文", afterConflict.data.body === conflictedBody);
+check("冲突后候选仍可供对照", afterConflict.runs.some((run) => run.id === third.id && run.appliedRevision === null));
+if (mergeable) {
+  const nonoverlapping = await api(`/drafts/${draftId}`, {
+    method: "PATCH", body: { revision: afterConflict.revision, data: { ...afterConflict.data, body: manual.data.body } },
+  });
+  afterConflict = await apply(third.id, nonoverlapping.revision);
+  const merged = edits.reduce((text, edit) => text.replace(edit.find, edit.replace), manual.data.body);
+  check("局部候选能够与不重叠的人工编辑合并", afterConflict.data.body === merged);
 }
-check("基于旧版本的候选应用时被拦下", /409|REVISION/.test(String(conflict)), String(conflict).slice(0, 160));
-const afterConflict = await api(`/drafts/${draftId}`);
-check(`人工修改保住了`, afterConflict.data.body.includes(config.manualProbe), "人工改动被覆盖了");
-check("候选仍在，可供对照", afterConflict.runs.some((run) => run.id === third.id && run.appliedRevision === null),
-  `候选 ${third.id}；草稿里的候选：${afterConflict.runs.filter((run) => run.result?.patch)
-    .map((run) => `${run.id}(${run.status}/${String(run.appliedRevision)})`).join("，") || "无"}`);
+check("人工修改保住了", afterConflict.data.body.includes(config.manualProbe), "人工改动被覆盖了");
 
 // ---------- 4. 定稿 ----------
 let ready = afterConflict;

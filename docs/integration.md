@@ -47,10 +47,10 @@ curl.exe -H "Authorization: Bearer $env:PUBLISH_READ_TOKEN" "http://127.0.0.1:30
 
 此节的简写路径均位于 `/v1/creation`。
 
-### 手动草稿库
+### 草稿库
 
 - 点击「保存草稿」时调用 `POST /drafts/{id}/save`，请求体为 `{revision}`。保存版使用当前工作稿的名称、内容、设置和素材。返回的 `savedAt` 是最近手动保存时间，`hasUnsavedChanges` 表示工作稿有待手动保存的变更。
-- `GET /drafts?q=耳机&cursor=…` 在当前账号保存版的名称和标题中做部分匹配。列表先按置顶时间排序，再按保存时间和 ID 排序。打开笔记和刷新时用详情接口恢复最新工作稿。用户明确恢复手动版本时调用 `POST /drafts/{id}/restore` 并传入 `{revision}`。旧对话保留，原工作稿未完成的生成任务结束。
+- `GET /drafts?q=耳机&cursor=…` 列出当前账号的已命名工作稿，支持按名称和标题搜索。列表先按置顶时间排序，再按工作稿更新时间和 ID 排序。未手动保存时，列表项的 `savedAt` 为 `null`。打开笔记和刷新时用详情接口恢复最新工作稿。用户明确恢复手动版本时调用 `POST /drafts/{id}/restore` 并传入 `{revision}`。旧对话保留，原工作稿未完成的生成任务结束。
 - 用 `PATCH /drafts/{id}/pin` 的 `{"pinned":true}` 置顶，传 `false` 取消。用 `DELETE /drafts/{id}` 移出草稿库。删除后发布管理仍可读取已有定稿及素材。
 
 ## 模型配置、生成和交接
@@ -84,3 +84,4 @@ curl.exe -H "Authorization: Bearer $env:PUBLISH_READ_TOKEN" "http://127.0.0.1:30
 管理员可对已保存的文字或视觉模型调用 `POST /v1/creation/admin/models/{kind}/test-tools`。探测用真实的无副作用工具往返，返回 `{ok,note}`。通过后相应配置版本的 `toolsVerified` 为 true，重新保存配置需要重新测试。未验证的配置沿用基础创作模式。
 
 创作任务和批量状态返回 `toolProgress`，每项包含显示用的 `label` 和 `status`，状态为 `running`、`done` 或 `failed`。结果中的 `toolChecks` 是规则检查及待核对陈述，`sources` 和 `publishedArtifacts` 是可打开的文件版本。工具准备的变更仍由创作事务提交，计划讨论中的工具权限为只读。
+

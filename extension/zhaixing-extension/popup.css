@@ -1,0 +1,245 @@
+[hidden] {
+  display: none !important;
+}
+
+:root {
+  --bg: #faf9f5;
+  --surface: #ffffff;
+  --subtle: #efece4;
+  --ink: #1f1d1a;
+  --ink-secondary: #4d4942;
+  --muted: #78736a;
+  --line: rgba(31, 29, 26, 0.1);
+  --accent: #b02a4a;
+  --accent-hover: #94203c;
+  --ok: #2d6a4f;
+  --ok-soft: #eef6f1;
+  --warn: #9a5b13;
+  --warn-soft: #fdf6e9;
+  --danger: #b4233c;
+  --danger-soft: #fdf0f2;
+  font-family: "Inter", "PingFang SC", "Noto Sans SC", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji", system-ui, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  padding: 16px;
+  display: grid;
+  gap: 14px;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+  overflow-wrap: anywhere;
+}
+
+input[type="url"],
+select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 13px;
+  outline: none;
+}
+
+input[type="url"]:focus,
+select:focus {
+  border-color: rgba(31, 29, 26, 0.28);
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 34px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--subtle);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+button:hover:not(:disabled) {
+  background: #e5e0d4;
+}
+
+button:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.conn-pill {
+  min-height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 600;
+  background: var(--subtle);
+  color: var(--ink-secondary);
+}
+
+.conn-pill[data-state="ok"] {
+  background: var(--ok-soft);
+  color: var(--ok);
+}
+
+.conn-pill[data-state="warn"] {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+.conn-pill[data-state="error"] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.icon-btn {
+  width: 30px;
+  min-height: 30px;
+  padding: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 15px;
+}
+
+.icon-btn:hover:not(:disabled) {
+  background: var(--subtle);
+  color: var(--ink);
+}
+
+.settings-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.main {
+  display: grid;
+  gap: 12px;
+}
+
+.page-state {
+  font-size: 13px;
+  font-weight: 550;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.page-state[data-ready="false"] {
+  color: var(--muted);
+  font-weight: 450;
+}
+
+.primary-btn {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.primary-btn:hover:not(:disabled) {
+  background: var(--accent-hover);
+}
+
+.full-btn {
+  width: 100%;
+  min-height: 38px;
+}
+
+.result-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.result-thumb {
+  width: 40px;
+  height: 52px;
+  border-radius: 6px;
+  object-fit: cover;
+  background: var(--subtle);
+}
+
+.result-copy {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.result-copy strong {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.result-copy span {
+  font-size: 11.5px;
+  color: var(--ok);
+}
+
+.text-btn {
+  min-height: 28px;
+  padding: 0 8px;
+  background: transparent;
+  color: var(--accent);
+  font-size: 12.5px;
+}
+
+.text-btn:hover:not(:disabled) {
+  background: var(--subtle);
+}
+
+.status-bar {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+
+.status-bar[data-tone="error"] p {
+  color: var(--danger);
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.actions button {
+  min-height: 30px;
+  padding: 0 10px;
+  font-size: 12px;
+}

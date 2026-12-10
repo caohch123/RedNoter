@@ -10,7 +10,16 @@ export type PiArtifact =
   | { kind: "candidate"; toolCallId: string; runId: string }
   | { kind: "media"; toolCallId: string; batch: {
     engine: "card" | "bailian";
-    items: { mediaId: string; runId: string; label: string; status: "queued" | "succeeded" | "failed"; ratio?: "3:4" | "1:1" | "16:9" }[];
+    items: {
+      mediaId: string;
+      runId: string;
+      label: string;
+      mediaType?: "image" | "video";
+      status: "queued" | "succeeded" | "failed";
+      ratio?: "3:4" | "9:16" | "1:1" | "16:9";
+      duration?: 5 | 10;
+      mode?: "textToVideo" | "imageToVideo";
+    }[];
   } };
 
 export type PiHistoryPage = { sessionId: string; messageStart: number; messages: PiMessage[]; artifacts: PiArtifact[] };
@@ -108,14 +117,24 @@ export type PiAskQuestion = {
   allowCustom?: boolean;
 };
 
+export type PiUiAnswer = {
+  value?: string;
+  confirmed?: boolean;
+  cancelled?: boolean;
+  useRecommended?: boolean;
+  answers?: Record<string, string | string[]>;
+  planSteps?: string[];
+};
+
 export type PiUiRequest = {
   id: string;
-  method: "select" | "confirm" | "input" | "editor" | "ask" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
+  method: "select" | "confirm" | "plan" | "input" | "editor" | "ask" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
   title?: string;
   summary?: string;
   message?: string;
   options?: string[];
   questions?: PiAskQuestion[];
+  planSteps?: string[];
   placeholder?: string;
   prefill?: string;
   text?: string;
@@ -130,12 +149,6 @@ export type PiUiRequest = {
 };
 
 export type PiEvent = { seq: number; at?: number; type: string; data: Record<string, unknown> };
-
-export type PiPalette = {
-  skills: { name: string; description: string; path: string }[];
-  prompts: { name: string; description: string; argumentHint: string | null; preview: string }[];
-  extensions: { path: string; tools: string[]; commands: string[]; handlers: string[] }[];
-};
 
 export type PiOpenResult = { state: PiState; models: PiModel[]; sessions: { id: string; file: string; name: string | null; updatedAt: string | null; messageCount: number | null }[] | null };
 
@@ -152,14 +165,7 @@ export const pi = {
   stop: (draftId: string) => request<void>(`${base}/drafts/${draftId}/stop`, { method: "POST", body: {} }),
   answer: (
     draftId: string,
-    body: {
-      id: string;
-      value?: string;
-      confirmed?: boolean;
-      cancelled?: boolean;
-      useRecommended?: boolean;
-      answers?: Record<string, string | string[]>;
-    },
+    body: PiUiAnswer & { id: string },
   ) => request<void>(`${base}/drafts/${draftId}/answer`, { method: "POST", body }),
   model: (draftId: string, provider: string, id: string) =>
     request<{ model: PiModel | null }>(`${base}/drafts/${draftId}/model`, { method: "POST", body: { provider, id } }),
@@ -172,7 +178,6 @@ export const pi = {
     request<{ state: PiState }>(`${base}/drafts/${draftId}/sessions/${action}`, { method: "POST", body }),
   deleteSession: (draftId: string, sessionId: string) =>
     request<{ state: PiState; deletedId: string }>(`${base}/drafts/${draftId}/sessions/${sessionId}`, { method: "DELETE" }),
-  tree: (draftId: string) => request<{ leafId: string | null; nodes: unknown[]; sessions: PiSessionRecord[] }>(`${base}/drafts/${draftId}/tree`),
   rename: (draftId: string, name: string) => request<void>(`${base}/drafts/${draftId}/name`, { method: "POST", body: { name } }),
   files: (draftId: string) => request<PiFilesResult>(`${base}/drafts/${draftId}/files`),
   uploadFiles: (
@@ -183,19 +188,4 @@ export const pi = {
   deleteFile: (draftId: string, path: string) =>
     request<{ ok: boolean; deleted: string }>(`${base}/drafts/${draftId}/files`, { method: "DELETE", body: { path } }),
   fileUrl: (draftId: string, path: string) => `${direct}/drafts/${draftId}/file?path=${encodeURIComponent(path)}`,
-  importFile: (draftId: string, path: string, name?: string) =>
-    request<{ file: { fileId: string; versionId: string; version: number; name: string; mime: string } }>(`${base}/drafts/${draftId}/import`, { method: "POST", body: { path, name } }),
-  palette: (draftId: string) => request<PiPalette>(`${base}/drafts/${draftId}/palette`),
-  reload: (draftId: string) => request<PiPalette>(`${base}/drafts/${draftId}/reload`, { method: "POST", body: {} }),
-  exportSession: (draftId: string, format: "jsonl" | "html") =>
-    request<{ format: string; filename: string; body: string }>(`${base}/drafts/${draftId}/export?format=${format}`),
-  importSession: (draftId: string, content: string) =>
-    request<{ state: PiState }>(`${base}/drafts/${draftId}/import-session`, { method: "POST", body: { content } }),
-  terminal: (draftId: string, cols: number, rows: number) =>
-    request<{ terminalId?: string; needsStop?: boolean; sessionFile?: string }>(`${base}/drafts/${draftId}/terminal`, { method: "POST", body: { cols, rows } }),
-  terminalEvents: (terminalId: string, after: number) => `${direct}/terminal/${terminalId}/events?after=${after}`,
-  terminalInput: (terminalId: string, data: string) => request<{ ok: boolean }>(`${base}/terminal/${terminalId}/input`, { method: "POST", body: { data } }),
-  terminalResize: (terminalId: string, cols: number, rows: number) => request<{ ok: boolean }>(`${base}/terminal/${terminalId}/resize`, { method: "POST", body: { cols, rows } }),
-  terminalClose: (terminalId: string) => request<{ ok: boolean }>(`${base}/terminal/${terminalId}/close`, { method: "POST", body: {} }),
-  capabilities: () => request<{ piVersion: string; platform: string; entries: { id: string; group: string; command: string; ability: string; entry: string; control?: string; status: string; note?: string }[] }>(`${base}/capabilities`),
 };

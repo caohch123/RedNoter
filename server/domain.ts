@@ -77,43 +77,12 @@ export const exampleDraft: DraftData = {
     facts: "能装下 13 寸电脑\n自重轻，肩带不勒\n内袋分区清楚", audience: "早八打工人" },
 };
 
-export const attachmentInfo = z.object({ id: z.uuid(), name: z.string(), mime: z.string(), size: z.number().int() });
-export const attachmentIds = z.array(z.uuid()).max(3).refine((ids) => new Set(ids).size === ids.length);
-export const planAction = z.object({
-  kind: z.enum(["write", "artifact", "cover", "image", "video"]), instruction: z.string().trim().min(1).max(1200),
-  targetId: z.uuid().optional(),
-});
 export const workspaceRef = z.object({ fileId: z.uuid(), versionId: z.uuid(), version: z.number().int(), name: z.string(), mime: z.string() });
-export const artifactOutput = z.object({ name: z.string().trim().min(1).max(160), markdown: z.string().trim().min(1).max(12000) });
-export const planSteps = z.array(planAction).min(1).max(12);
-export const mediaDeliverable = z.enum(["cover", "image", "video"]);
-export const mediaProposal = z.object({
-  id: z.uuid(),
-  kind: mediaDeliverable,
-  source: z.enum(["requested", "suggested"]),
-  prompt: z.string().trim().min(1).max(3000),
-});
-export const plannedMedia = z.array(planAction.extend({ id: z.uuid(), kind: z.enum(["cover", "image", "video"]) }));
-export const creativeTaskSchema = z.object({
-  request: z.string().max(2000),
-  topic: z.string().max(200),
-  cover: z.boolean(),
-  media: z.array(mediaDeliverable).max(11).optional(),
-  excludedMedia: z.array(mediaDeliverable).optional(),
-  phase: z.enum(["clarify", "produce"]),
-  answer: z.string().max(2000).optional(),
-  delegated: z.boolean().optional(),
-});
-export type CreativeTask = z.infer<typeof creativeTaskSchema>;
 export const submissionSchema = z.object({
   revision: z.number().int().nonnegative(),
-  kind: z.enum(["generate", "analyze", "revise", "plan"]),
+  kind: z.literal("analyze"),
   prompt: z.string().trim().max(2000).optional(),
   requestId: z.uuid(),
-  attachments: attachmentIds.default([]),
-  workspace: z.array(z.uuid()).max(3).default([]),
-  artifactTarget: z.uuid().optional(),
-  retryOf: z.uuid().optional(),
 });
 export const resultSchema = z.object({
   message: z.string().trim().min(1).max(4000),
@@ -129,38 +98,16 @@ export const resultSchema = z.object({
   appliedPatch: fieldsSchema.partial().optional(),
   appliedBefore: fieldsSchema.partial().optional(),
   edits: z.array(z.object({ find: z.string().max(2000), replace: z.string().max(2000) })).max(8).optional(),
-  plan: planSteps.optional(),
   changed: z.array(z.enum(["title", "body", "tags"])).optional(),
-  clarification: z.literal(true).optional(),
-  cover: z.object({ id: z.uuid(), prompt: z.string().trim().min(1).max(3000) }).optional(),
-  media: z.array(mediaProposal).max(11).optional(),
-  superseded: z.literal(true).optional(),
   contextNotice: z.enum(["summarized", "trimmed"]).optional(),
   sources: z.array(workspaceRef).optional(),
-  workspaceDependencies: z.array(workspaceRef).optional(),
-  artifacts: z.array(artifactOutput).max(3).optional(),
-  publishedArtifacts: z.array(workspaceRef).optional(),
-  artifactConflict: z.literal(true).optional(),
-  artifactError: z.string().optional(),
   unreadImages: z.literal(true).optional(),
-  toolChecks: z.object({ errors: z.array(z.string()), warnings: z.array(z.string()), verify: z.array(z.string()) }).optional(),
-  sourceConflict: z.literal(true).optional(),
 });
 export const jobInputSchema = z.object({
   draft: draftSchema,
-  analysis: resultSchema.shape.analysis,
-  history: z.array(z.object({ request: z.string(), response: z.string() })),
-  attachments: z.array(attachmentInfo).default([]),
-  planExecution: z.boolean().optional(),
-  creativeTask: creativeTaskSchema.optional(),
-  mediaOnly: z.literal(true).optional(),
   workspaceSources: z.array(workspaceRef).optional(),
   workspaceRequired: z.array(z.uuid()).optional(),
   unreadImages: z.literal(true).optional(),
-  artifactWrite: z.enum(["create", "update"]).optional(),
-  artifactTargets: z.array(workspaceRef.nullable()).optional(),
-  artifactCount: z.number().int().min(1).max(3).optional(),
-  planWritesNote: z.boolean().optional(),
 });
 
 export type DraftData = z.infer<typeof draftSchema>;
@@ -194,7 +141,8 @@ export function resolvePiStagePatch(
     if ((stale || before?.[field] !== undefined) && JSON.stringify(before?.[field]) !== currentValue) return null;
   }
   if (!edits?.length) {
-    if (patch.body !== undefined && (stale || (before?.body !== undefined && before.body !== current.body))) return null;
+    if (patch.body !== undefined && patch.body !== current.body &&
+      (stale || before?.body !== undefined) && before?.body !== current.body) return null;
     return patch;
   }
   if (patch.body === undefined || (stale && before?.body === undefined)) return null;

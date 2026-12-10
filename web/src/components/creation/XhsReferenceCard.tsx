@@ -14,6 +14,10 @@ function formatStat(value: number | null): string | null {
   return String(value);
 }
 
+function resolveReferenceImageUrl(img: { url: string; sig: string }): string {
+  return img.url.startsWith("/") ? img.url : creation.xhsMediaProxyUrl(img.url, img.sig);
+}
+
 type Props = {
   draftId: string;
   meta: ReferenceMeta;
@@ -161,7 +165,7 @@ function XhsReferenceCardInner({
           >
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={creation.xhsMediaProxyUrl(images[0].url, images[0].sig)}
+              src={resolveReferenceImageUrl(images[0])}
               alt="参考原图 1"
               loading="lazy"
               onError={() => setBroken((prev) => ({ ...prev, [0]: true }))}
@@ -206,7 +210,7 @@ function XhsReferenceCardInner({
         </div>
         <div className={styles.xhsThumbStrip}>
           {images.map((img, idx) => {
-            const src = creation.xhsMediaProxyUrl(img.url, img.sig);
+            const src = resolveReferenceImageUrl(img);
             const isImported = Boolean(imported[idx]);
             const isImporting = importingIdx === idx;
             const isBroken = Boolean(broken[idx]);
@@ -419,7 +423,7 @@ function XhsReferenceCardInner({
             <div className={styles.xhsLightboxBody}>
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src={creation.xhsMediaProxyUrl(images[previewIdx].url, images[previewIdx].sig)}
+                src={resolveReferenceImageUrl(images[previewIdx])}
                 alt={`参考原图 ${previewIdx + 1}`}
               />
             </div>

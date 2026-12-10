@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { setTimeout as wait } from "node:timers/promises";
 
 const origin = process.env.APP_ORIGIN ?? "http://localhost:3000";
-const base = `${origin}/api/v1/creation`;
+const base = process.env.CREATION_TEST_BASE ?? `${origin}/api/v1/creation`;
 const api = `http://127.0.0.1:${process.env.CREATION_PORT ?? 3002}/v1/creation`;
 const publisher = `Bearer ${process.env.PUBLISH_READ_TOKEN}`;
 assert.ok(process.env.PUBLISH_READ_TOKEN, "设置 PUBLISH_READ_TOKEN");
@@ -59,27 +59,15 @@ assert.ok(example.data.example && example.data.body);
 const brief = await save(original, { ...original.data, settings: { ...original.data.settings, topic: "通勤笔记", facts: "能放 13 寸电脑" } });
 assert.equal((await save(original, original.data, 409)).code, "REVISION_CONFLICT");
 assert.equal((await call(other, `/drafts/${brief.id}`, { status: 404 })).code, "NOT_FOUND");
-const requestId = randomUUID();
-const pending = await start(brief, "generate", undefined, requestId);
-assert.equal((await start(brief, "generate", undefined, requestId)).id, pending.id);
-const completed = await result(pending);
-const working = await call(owner, `/drafts/${brief.id}`);
-assert.equal(completed.appliedRevision, working.revision);
-assert.match(working.data.body, /13 寸电脑/);
-assert.equal(working.savedAt, null);
+assert.equal(brief.savedAt, null);
 assert.equal((await call(owner, "/drafts")).items.some(({ id }) => id === brief.id), false);
-const edited = await save(working, { ...working.data, body: "手工正文" });
-assert.equal((await post(owner, `/runs/${pending.id}/apply`, undefined, 409)).code, "REVISION_CONFLICT");
-assert.equal((await call(owner, `/drafts/${edited.id}`)).data.body, "手工正文");
-const candidate = await result(await start(edited, "generate"));
-let draft = await post(owner, `/runs/${candidate.id}/apply`);
-assert.match(draft.data.body, /13 寸电脑/);
-const revision = await result(await start(draft, "revise", "补充话题标签"));
-assert.deepEqual(Object.keys(revision.result.patch), ["tags"]);
-draft = await post(owner, `/runs/${revision.id}/apply`);
-const undo = await post(owner, `/runs/${revision.id}/undo`);
-assert.deepEqual(undo.data.tags, candidate.result.patch.tags);
-draft = await post(owner, `/runs/${revision.id}/apply`, { revision: undo.revision });
+
+let draft = await save(brief, {
+  ...brief.data,
+  title: "通勤清单",
+  body: "能放 13 寸电脑，日常通勤很实用。",
+  tags: ["通勤好物", "经验分享"],
+});
 
 const photo = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII=", "base64");
 const form = new FormData();
@@ -122,10 +110,18 @@ assert.deepEqual((await call(consumer, `/finalizations?cursor=${cursor}`)).items
 const rewrite = await post(owner, "/drafts", undefined, 201);
 const rewriteBrief = await save(rewrite, { ...rewrite.data, settings: { ...rewrite.data.settings,
   mode: "rewrite", reference: "旧参考\n\n段落内容\n\n你怎么看？" } });
-const analysis = await result(await start(rewriteBrief, "analyze"));
+const analysisId = randomUUID();
+const pendingAnalysis = await start(rewriteBrief, "analyze", undefined, analysisId);
+assert.equal((await start(rewriteBrief, "analyze", undefined, analysisId)).id, pendingAnalysis.id);
+const analysis = await result(pendingAnalysis);
 assert.equal(analysis.result.analysis.length, 5);
-const revised = await result(await start(rewriteBrief, "generate"));
-assert.ok(revised.result.patch.body);
-assert.doesNotMatch(revised.result.patch.body, /旧参考/);
-assert.ok((await call(owner, `/drafts/${rewrite.id}`)).runs.some((item) => item.id === revised.id));
-console.log("通过：原创、仿写、对话候选、持久化、冲突、封面、定稿、权限、游标读取");
+assert.ok((await call(owner, `/drafts/${rewrite.id}`)).runs.some((item) => item.id === analysis.id));
+const named = await post(owner, "/drafts", { name: "删除回归草稿" }, 201);
+const matching = `/drafts?q=${encodeURIComponent("删除回归草稿")}`;
+assert.ok((await call(owner, matching)).items.some(({ id }) => id === named.id));
+const deleted = await fetch(`${base}/drafts/${named.id}`, { method: "DELETE", headers: { cookie } });
+assert.equal(deleted.status, 204);
+assert.ok(!(await call(owner, "/drafts")).items.some(({ id }) => id === named.id));
+assert.deepEqual((await call(owner, matching)).items, []);
+await call(owner, `/drafts/${named.id}`, { status: 404 });
+console.log("通过：草稿、解析、持久化、冲突、封面、定稿、权限、游标读取");

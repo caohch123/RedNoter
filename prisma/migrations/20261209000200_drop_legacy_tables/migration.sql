@@ -1,0 +1,4 @@
+DROP TABLE IF EXISTS "TopicSyncJob";
+DROP TABLE IF EXISTS "MediaBrief";
+DROP TABLE IF EXISTS "CreationPlan";
+DROP TABLE IF EXISTS "ChatAttachment";

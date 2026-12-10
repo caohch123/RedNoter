@@ -1,18 +1,21 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { Check, ChevronDown, ChevronRight, CircleAlert, Copy, FileText, Folder, FolderOpen, FolderPlus, FolderUp, Image as ImageIcon, Loader2, MessageSquare, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Send, Sparkles, Square, Trash2, Upload, X, Zap, ZoomIn } from "lucide-react";
+import { ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Cpu, FileText, Folder, FolderOpen, GitCompareArrows, Image as ImageIcon, Loader2, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Send, SlidersHorizontal, Sparkles, Square, Trash2, Upload, Video, X, Zap, ZoomIn } from "lucide-react";
 import { creation, type ParsedXhsNote, type Run } from "@/lib/api/creation";
-import { pi, type PiAskQuestion, type PiFilesResult, type PiMessage, type PiModel, type PiSessionRecord, type PiUiRequest, type PiUploadSkipped, type PiWorkspaceRef } from "@/lib/api/pi";
+import { pi, type PiAskQuestion, type PiFile, type PiFilesResult, type PiMessage, type PiModel, type PiUiAnswer, type PiUiRequest, type PiUploadSkipped, type PiWorkspaceRef } from "@/lib/api/pi";
 import { usePiSession } from "./use-pi-session";
 import { Markdown } from "./Markdown";
 import { collapseDiffContext, diffLines, diffTags, parseMediaBatchOutput, parseXhsNoteOutput, type MediaBatch } from "./note-diff";
 import { XhsReferenceCard } from "../XhsReferenceCard";
 import { useUserPreferences } from "@/components/workspace/UserPreferencesContext";
+import { BerryStarburst } from "@/components/ui/BerryStarburst";
+import { ThinkingPrismIcon } from "@/components/ui/ThinkingPrismIcon";
 import {
   buildFileTree,
   collectFromDataTransfer,
   collectFromFileList,
+  collectPastedMedia,
   formatBytes,
   MAX_WORKSPACE_BYTES,
   prepareUpload,
@@ -22,15 +25,6 @@ import {
   type PreparedUpload,
   type TreeNode,
 } from "./workspace-upload";
-import {
-  HeartWaveDoodle,
-  HeroCloudDoodle,
-  HeroOrbitSparkles,
-  HeroTitleUnderline,
-  SleepingCatDoodle,
-  SparkleFourPoint,
-  TitleEmphasisStrokes,
-} from "../StudioDoodles";
 import styles from "./pi.module.css";
 import shell from "../workspace.module.css";
 
@@ -41,6 +35,7 @@ const toolLabels: Record<string, string> = {
   star_confirm_plan: "确认创作计划",
   star_render_cards: "生成文字卡片配图",
   star_generate_images: "AI 生成配图",
+  star_generate_video: "AI 生成视频",
   star_fetch_xhs_note: "解析小红书链接",
   star_web_search: "联网搜索",
   star_fetch_webpage: "读取网页正文",
@@ -49,7 +44,8 @@ const toolLabels: Record<string, string> = {
   grep: "检索资料",
   find: "查找资料",
 };
-const label = (name: string) => toolLabels[name] ?? name;
+const isImagePath = (filePath: string) => /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(filePath);
+const isVideoPath = (filePath: string) => /\.(mp4|webm|mov)$/i.test(filePath);
 
 const THINKING_META: Record<string, { label: string; short: string; desc: string }> = {
   off: { label: "关闭思考", short: "关闭思考", desc: "直接快速出稿，响应最快" },
@@ -69,12 +65,10 @@ const textOf = (message: PiMessage) => {
     ? [(part as { text?: string }).text ?? ""] : []).join("\n");
 };
 
-const thinkingOf = (message: PiMessage) => {
+function hasThinking(message: PiMessage) {
   const content = (message as { content?: unknown }).content;
-  if (!Array.isArray(content)) return "";
-  return content.flatMap((part) => part && typeof part === "object" && (part as { type?: string }).type === "thinking"
-    ? [(part as { thinking?: string }).thinking ?? ""] : []).join("\n");
-};
+  return Array.isArray(content) && content.some((part) => part?.type === "thinking" && typeof part.thinking === "string" && part.thinking.trim());
+}
 
 const callsOf = (message: PiMessage) => {
   const content = (message as { content?: unknown }).content;
@@ -151,16 +145,6 @@ function lastUserPromptBefore(messages: PiMessage[], index: number): string {
   return "";
 }
 
-function askSummaryOf(output?: string): string | null {
-  if (!output) return null;
-  try {
-    const parsed = JSON.parse(output) as { formattedSummary?: string };
-    return typeof parsed.formattedSummary === "string" ? parsed.formattedSummary : null;
-  } catch {
-    return null;
-  }
-}
-
 function webSearchOutputOf(output?: string): { query?: string; provider?: string; status?: "ok" | "empty" | "unavailable"; results: Array<{ title: string; url: string; snippet?: string }> } | null {
   if (!output) return null;
   try {
@@ -177,61 +161,27 @@ function webSearchOutputOf(output?: string): { query?: string; provider?: string
   }
 }
 
-function ToolCard({ name, args, output, status }: { name: string; args: Record<string, unknown>; output?: string; status: string }) {
-  const [open, setOpen] = useState(false);
-  const webSearchData = name === "star_web_search" ? webSearchOutputOf(output) : null;
-  const preview = typeof args.path === "string" ? args.path
-    : typeof args.title === "string" ? args.title
-      : typeof args.query === "string"
-        ? (webSearchData
-          ? (webSearchData.status === "unavailable" ? `${args.query}（搜索服务不可用）` : `${args.query}（${webSearchData.results.length} 条结果）`)
-          : args.query)
-        : typeof args.url === "string" ? args.url
-          : typeof args.message === "string" ? args.message
-            : typeof args.text === "string" ? args.text
-              : Array.isArray(args.cards) ? `${args.cards.length} 张卡片`
-              : Array.isArray(args.items) ? `${args.items.length} 张配图`
-                : "";
-  const askSummary = name === "star_ask_user" ? askSummaryOf(output) : null;
-  return <div className={styles.tool} data-status={status}>
-    <button type="button" className={styles.toolHead} onClick={() => setOpen(!open)} aria-expanded={open}>
-      <span className={styles.toolIcon}>{status === "running" ? <Loader2 size={13} className={styles.spin} /> : status === "failed" ? <CircleAlert size={13} /> : <Check size={13} />}</span>
-      <span className={styles.toolName}>{label(name)}</span>
-      {preview && <span className={styles.toolPreview}>{String(preview).slice(0, 60)}</span>}
-      <ChevronRight size={13} className={open ? styles.flip : undefined} />
-    </button>
-    {open && <div className={styles.toolBody}>
-      {askSummary
-        ? <div><small>确认结果</small><pre>{askSummary}</pre></div>
-        : webSearchData
-          ? <div className={styles.webSourceList}>
-            <small>检索来源（{webSearchData.results.length} 条{webSearchData.provider ? ` · ${webSearchData.provider}` : ""}）</small>
-            {webSearchData.results.length === 0
-              ? <p className={styles.abortedNote}>{webSearchData.status === "unavailable" ? "搜索服务暂时不可用，本次查证尚未完成" : "未检索到公开网页结果"}</p>
-              : webSearchData.results.map((item, idx) => (
-                <div key={`${item.url}-${idx}`} className={styles.webSourceItem}>
-                  <a href={item.url} target="_blank" rel="noreferrer">{item.title}</a>
-                  {item.snippet && <p>{item.snippet}</p>}
-                </div>
-              ))}
-          </div>
-          : <>
-            <div><small>参数</small><pre>{JSON.stringify(args, null, 2).slice(0, 4000)}</pre></div>
-            {output !== undefined && <div><small>结果</small><pre>{output.slice(0, 4000)}</pre></div>}
-          </>}
+type TurnSummary = { text: string; sources: Array<{ title: string; url: string }> };
+
+function ThoughtSummary({ summary }: { summary: TurnSummary }) {
+  return <div className={styles.thoughtSummary}>
+    <p>{summary.text}</p>
+    {summary.sources.length > 0 && <div className={styles.webSourceList}>
+      <small>参考来源</small>
+      {summary.sources.map((source) => <div className={styles.webSourceItem} key={source.url}>
+        <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
+      </div>)}
     </div>}
   </div>;
 }
 
-type AnswerPayload = {
-  value?: string;
-  confirmed?: boolean;
-  cancelled?: boolean;
-  useRecommended?: boolean;
-  answers?: Record<string, string | string[]>;
-};
+function ThinkingStatus() {
+  return <p className={styles.working} role="status">
+    <span className={styles.thinkingPulse} aria-hidden="true" />正在思考…
+  </p>;
+}
 
-function AskCard({ request, answer }: { request: PiUiRequest; answer: (payload: AnswerPayload) => Promise<boolean> }) {
+function AskCard({ request, answer }: { request: PiUiRequest; answer: (payload: PiUiAnswer) => Promise<boolean> }) {
   const questions: PiAskQuestion[] = request.questions ?? [];
   const [selections, setSelections] = useState<Record<string, string | string[]>>(() => {
     const initial: Record<string, string | string[]> = {};
@@ -258,7 +208,7 @@ function AskCard({ request, answer }: { request: PiUiRequest; answer: (payload: 
     });
   };
 
-  const sendPayload = async (payload: AnswerPayload) => {
+  const sendPayload = async (payload: PiUiAnswer) => {
     if (submitting) return;
     setSubmitting(true);
     try {
@@ -292,7 +242,7 @@ function AskCard({ request, answer }: { request: PiUiRequest; answer: (payload: 
     void sendPayload({ answers: finalAnswers });
   };
 
-  return <div className={styles.uiCard} role="group" aria-label={request.title ?? "先对齐需求"}>
+  return <div className={styles.askCard} role="group" aria-label={request.title ?? "先对齐需求"}>
     <div className={styles.askHead}>
       <Sparkles size={14} aria-hidden="true" />
       <strong>{request.title || "先对齐一下创作方向"}</strong>
@@ -317,7 +267,7 @@ function AskCard({ request, answer }: { request: PiUiRequest; answer: (payload: 
                 else setSelections((prev) => ({ ...prev, [q.id]: opt.label }));
               }}
             >
-              <span className={styles.askIndicator} data-kind={q.kind} data-checked={active} aria-hidden="true">
+              <span className={styles.askIndicator} data-checked={active} aria-hidden="true">
                 {active && (q.kind === "multi" ? <Check size={11} /> : <span className={styles.askIndicatorDot} />)}
               </span>
               <span className={styles.askOptionBody}>
@@ -341,18 +291,21 @@ function AskCard({ request, answer }: { request: PiUiRequest; answer: (payload: 
     </div>
     <div className={styles.uiActions}>
       <button type="button" className={shell.primary} disabled={submitting} onClick={submitAnswers}>{submitting ? "提交中…" : "确认并继续"}</button>
-      <button type="button" className={shell.tonal} disabled={submitting} onClick={() => void sendPayload({ useRecommended: true })}>按推荐直接继续</button>
+      <button type="button" className={shell.quiet} disabled={submitting} onClick={() => void sendPayload({ useRecommended: true })}>按推荐直接继续</button>
       <button type="button" className={shell.quiet} disabled={submitting} onClick={() => void sendPayload({ cancelled: true })}>跳过</button>
     </div>
   </div>;
 }
 
-function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (payload: AnswerPayload) => Promise<boolean> }) {
+function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (payload: PiUiAnswer) => Promise<boolean> }) {
   const [value, setValue] = useState(request.prefill ?? "");
   const [submitting, setSubmitting] = useState(false);
+  const [editingPlan, setEditingPlan] = useState(false);
+  const [steps, setSteps] = useState(() => (request.planSteps ?? []).map((text, id) => ({ id, text })));
+  const nextStepId = useRef(steps.length);
   if (request.method === "notify") return null;
   if (request.method === "ask") return <AskCard request={request} answer={answer} />;
-  const sendPayload = async (payload: AnswerPayload) => {
+  const sendPayload = async (payload: PiUiAnswer) => {
     if (submitting) return;
     setSubmitting(true);
     try {
@@ -362,6 +315,56 @@ function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (pay
       setSubmitting(false);
     }
   };
+  if (request.method === "plan") {
+    const planSteps = steps.map((step) => step.text.trim());
+    const canConfirm = planSteps.length > 0 && planSteps.every(Boolean);
+    return <div className={styles.uiCard} role="group" aria-label={request.title ?? "方案确认"}>
+      <div className={styles.planHeader}>
+        <strong>{request.title || "方案确认"}</strong>
+        <button
+          type="button"
+          className={shell.quiet}
+          aria-expanded={editingPlan}
+          disabled={submitting || (editingPlan && !canConfirm)}
+          onClick={() => setEditingPlan(!editingPlan)}
+        >
+          {!editingPlan && <PenLine size={13} aria-hidden="true" />}
+          {editingPlan ? "完成编辑" : "编辑方案"}
+        </button>
+      </div>
+      <ol className={styles.planSteps}>
+        {steps.map((step, index) => <li key={step.id}>
+          {editingPlan ? <div className={styles.planStepEditor}>
+            <textarea
+              aria-label={`第 ${index + 1} 步`}
+              rows={2}
+              maxLength={200}
+              value={step.text}
+              disabled={submitting}
+              onChange={({ target: { value: text } }) => setSteps((items) => items.map((item) => item.id === step.id ? { ...item, text } : item))}
+            />
+            <button type="button" className={shell.quiet} aria-label={`移除第 ${index + 1} 步`} disabled={submitting || steps.length === 1}
+              onClick={() => setSteps((items) => items.filter((item) => item.id !== step.id))}>
+              <X size={14} aria-hidden="true" />
+            </button>
+          </div> : step.text}
+        </li>)}
+      </ol>
+      {editingPlan && steps.length < 12 && <button type="button" className={`${shell.quiet} ${styles.planAdd}`} disabled={submitting}
+        onClick={() => {
+          const id = nextStepId.current++;
+          setSteps((items) => [...items, { id, text: "" }]);
+        }}>
+        <Plus size={14} aria-hidden="true" />添加步骤
+      </button>}
+      <div className={styles.uiActions}>
+        <button type="button" className={shell.primary} disabled={submitting || !canConfirm} onClick={() => void sendPayload({ confirmed: true, planSteps })}>
+          {submitting ? "提交中…" : "确认并继续"}
+        </button>
+        <button type="button" className={shell.quiet} disabled={submitting} onClick={() => void sendPayload({ cancelled: true })}>取消</button>
+      </div>
+    </div>;
+  }
   return <div className={styles.uiCard} role="group" aria-label={request.title ?? "需要确认"}>
     <strong>{request.title || (request.method === "confirm" ? "需要确认" : "需要输入")}</strong>
     {request.message && <pre className={styles.uiMessage}>{request.message}</pre>}
@@ -383,7 +386,7 @@ function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (pay
 }
 
 function Candidate({
-  runId, runs, revision, dirty, currentNote, onApply, onUndo, onRefresh,
+  runId, runs, revision, dirty, currentNote, onApply, onUndo, onInspect, onRefresh,
 }: {
   runId: string;
   runs: Run[];
@@ -392,6 +395,7 @@ function Candidate({
   currentNote?: { title: string; body: string; tags: string[] };
   onApply: (run: Run) => Promise<boolean> | void;
   onUndo?: (run: Run) => void;
+  onInspect?: (runId: string) => void;
   onRefresh: () => void;
 }) {
   const [fetchedRun, setFetchedRun] = useState<Run | null>(null);
@@ -505,33 +509,40 @@ function Candidate({
 
     <footer>
       {applied ? <>
-        <small><Check size={13} /> 已应用到右侧笔记</small>
-        {canUndo && <button type="button" className={shell.quiet} onClick={() => onUndo?.(run)}><RotateCcw size={13} />撤销这次修改</button>}
-      </> : <button type="button" className={shell.tonal} disabled={applying || run.status !== "succeeded"} onClick={() => {
-        if (applying) return;
-        setApplying(true);
-        void Promise.resolve(onApply(run)).then((ok) => {
-          if (ok && !runs.some((item) => item.id === run.id)) onRefresh();
-        }).finally(() => {
-          setApplying(false);
-        });
-      }}>
-        {applying ? "应用中…" : run.undone || wasApplied ? "重新应用" : "应用到笔记"}
-      </button>}
+        <small><Check size={13} /> 已应用到右侧画布</small>
+        <div className={styles.candidateActions}>
+          {onInspect && <button type="button" className={shell.quiet} onClick={() => onInspect(run.id)}><GitCompareArrows size={13} />查看对比</button>}
+          {canUndo && <button type="button" className={shell.quiet} onClick={() => onUndo?.(run)}><RotateCcw size={13} />撤销这次修改</button>}
+        </div>
+      </> : <div className={styles.candidateActions}>
+        {onInspect && <button type="button" className={shell.quiet} onClick={() => onInspect(run.id)}><GitCompareArrows size={13} />在右栏审阅</button>}
+        <button type="button" className={shell.primary} disabled={applying || run.status !== "succeeded"} onClick={() => {
+          if (applying) return;
+          setApplying(true);
+          void Promise.resolve(onApply(run)).then((ok) => {
+            if (ok && !runs.some((item) => item.id === run.id)) onRefresh();
+          }).finally(() => {
+            setApplying(false);
+          });
+        }}>
+          {applying ? "应用中…" : run.undone || wasApplied ? "重新应用" : "应用到笔记"}
+        </button>
+      </div>}
     </footer>
   </div>;
 }
 
 function MediaGalleryCard({
-  batch, runs, currentCoverId, currentImageIds, busyKey, onPreview, onAdopt, onResume,
+  batch, runs, currentCoverId, currentImageIds, currentVideoId, busyKey, onPreview, onAdopt, onResume,
 }: {
   batch: MediaBatch;
   runs: Run[];
   currentCoverId?: string | null;
   currentImageIds?: string[];
+  currentVideoId?: string | null;
   busyKey: string | null;
   onPreview: (item: { url: string; label: string; mediaId: string }) => void;
-  onAdopt?: (key: string, input: { imageIds?: string[]; coverId?: string }) => Promise<void>;
+  onAdopt?: (key: string, input: { imageIds?: string[]; coverId?: string; videoId?: string }) => Promise<void>;
   onResume?: (runId: string) => void;
 }) {
   const imageSet = useMemo(() => new Set(currentImageIds ?? []), [currentImageIds]);
@@ -540,49 +551,82 @@ function MediaGalleryCard({
     const status: "queued" | "succeeded" | "failed" = liveRun
       ? (liveRun.status === "succeeded" ? "succeeded" : (liveRun.status === "failed" || liveRun.status === "cancelled") ? "failed" : "queued")
       : (item.status === "succeeded" ? "succeeded" : item.status === "failed" ? "failed" : "queued");
+    const isVideo = item.mediaType === "video" || liveRun?.kind === "textToVideo" || liveRun?.kind === "imageToVideo";
     return {
       ...item,
+      isVideo,
       status,
       error: liveRun?.error ?? undefined,
       url: creation.media(item.mediaId),
     };
   });
   const readyIds = resolved.filter((item) => item.status === "succeeded").map((item) => item.mediaId);
-  const allAdopted = readyIds.length > 0 && readyIds.every((id) => imageSet.has(id));
-  const coverIsFirstReady = readyIds.length > 0 && currentCoverId === readyIds[0];
+  const readyImageIds = resolved.filter((item) => item.status === "succeeded" && !item.isVideo).map((item) => item.mediaId);
+  const allVideo = resolved.length > 0 && resolved.every((item) => item.isVideo);
+  const allAdopted = readyImageIds.length > 0 && readyImageIds.every((id) => imageSet.has(id));
+  const coverIsFirstReady = readyImageIds.length > 0 && currentCoverId === readyImageIds[0];
   const isBusy = busyKey !== null;
 
-  return <div className={styles.mediaGallery} data-engine={batch.engine}>
+  const layout = resolved.length === 1 ? "single" : resolved.length === 2 ? "double" : "multi";
+
+  return <div className={styles.mediaGallery} data-count={layout}>
     <header>
       <span className={styles.mediaGalleryTitle}>
-        <ImageIcon size={14} aria-hidden="true" />
-        <strong>{batch.engine === "card" ? "文字卡片配图" : "AI 生成配图"}</strong>
+        {allVideo ? <Video size={14} aria-hidden="true" /> : <ImageIcon size={14} aria-hidden="true" />}
+        <strong>{allVideo ? "AI 生成视频" : batch.engine === "card" ? "文字卡片配图" : "AI 生成配图"}</strong>
       </span>
       <span className={styles.mediaGalleryCount}>{readyIds.length}/{resolved.length} 已就绪</span>
     </header>
-    <div className={styles.mediaGrid} data-count={resolved.length === 1 ? "single" : resolved.length === 2 ? "double" : "multi"}>
+    <div className={styles.mediaGrid}>
       {resolved.map((item) => {
-        const isCover = currentCoverId === item.mediaId;
-        const isImage = imageSet.has(item.mediaId);
+        const isCover = !item.isVideo && currentCoverId === item.mediaId;
+        const isImage = !item.isVideo && imageSet.has(item.mediaId);
+        const isVideoAdopted = item.isVideo && currentVideoId === item.mediaId;
         return <div key={item.runId} className={styles.mediaThumbCard}>
-          {item.status === "succeeded" ? <>
-            <button type="button" className={styles.mediaThumbTrigger} onClick={() => onPreview({ url: item.url, label: item.label, mediaId: item.mediaId })}
-              title={`点击放大预览：${item.label}`}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={item.url} alt={item.label} loading="lazy" />
-              <span className={styles.mediaZoomBadge}><ZoomIn size={12} aria-hidden="true" /></span>
-              {(isCover || isImage) && <span className={styles.mediaStatusPill}>{isCover ? "封面" : "已入配图"}</span>}
-            </button>
-            <div className={styles.mediaThumbLabel} title={item.label}>{item.label}</div>
-            {onAdopt && <div className={styles.mediaThumbActions}>
-              <button type="button" disabled={isBusy || isCover} onClick={() => void onAdopt(`${batch.key}:cover:${item.mediaId}`, { coverId: item.mediaId })}>
-                {isCover ? "当前封面" : "设为封面"}
+          {item.status === "succeeded" ? (
+            item.isVideo ? <>
+              <div className={styles.mediaVideoWrap}>
+                <video
+                  src={item.url}
+                  controls
+                  playsInline
+                  preload="metadata"
+                  className={styles.mediaVideoPlayer}
+                />
+                {isVideoAdopted && <span className={styles.mediaStatusPill}>当前视频</span>}
+              </div>
+              <div className={styles.mediaThumbLabel} title={item.label}>
+                {item.label}{item.duration ? ` · ${item.duration}s` : ""}
+              </div>
+              {onAdopt && <div className={styles.mediaVideoActions}>
+                <button
+                  type="button"
+                  className={isVideoAdopted ? shell.tonal : shell.primary}
+                  disabled={isBusy || isVideoAdopted}
+                  onClick={() => void onAdopt(`${batch.key}:video:${item.mediaId}`, { videoId: item.mediaId })}
+                >
+                  {isVideoAdopted ? "当前笔记视频" : "设为笔记视频"}
+                </button>
+              </div>}
+            </> : <>
+              <button type="button" className={styles.mediaThumbTrigger} onClick={() => onPreview({ url: item.url, label: item.label, mediaId: item.mediaId })}
+                title={`点击放大预览：${item.label}`}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={item.url} alt={item.label} loading="lazy" />
+                <span className={styles.mediaZoomBadge}><ZoomIn size={12} aria-hidden="true" /></span>
+                {(isCover || isImage) && <span className={styles.mediaStatusPill}>{isCover ? "封面" : "已入配图"}</span>}
               </button>
-              <button type="button" disabled={isBusy || isImage} onClick={() => void onAdopt(`${batch.key}:img:${item.mediaId}`, { imageIds: [item.mediaId] })}>
-                {isImage ? "已加入" : "加入配图"}
-              </button>
-            </div>}
-          </> : item.status === "failed" ? <div className={styles.mediaStateBox} data-state="failed">
+              <div className={styles.mediaThumbLabel} title={item.label}>{item.label}</div>
+              {onAdopt && <div className={styles.mediaThumbActions}>
+                <button type="button" disabled={isBusy || isCover} onClick={() => void onAdopt(`${batch.key}:cover:${item.mediaId}`, { coverId: item.mediaId })}>
+                  {isCover ? "当前封面" : "设为封面"}
+                </button>
+                <button type="button" disabled={isBusy || isImage} onClick={() => void onAdopt(`${batch.key}:img:${item.mediaId}`, { imageIds: [item.mediaId] })}>
+                  {isImage ? "已加入" : "加入配图"}
+                </button>
+              </div>}
+            </>
+          ) : item.status === "failed" ? <div className={styles.mediaStateBox} data-state="failed">
             <CircleAlert size={18} aria-hidden="true" />
             <strong title={item.label}>{item.label}</strong>
             <small>{item.error || "生成失败"}</small>
@@ -592,18 +636,18 @@ function MediaGalleryCard({
           </div> : <div className={styles.mediaStateBox} data-state="pending">
             <Loader2 size={18} className={styles.spin} aria-hidden="true" />
             <strong title={item.label}>{item.label}</strong>
-            <small>生成中…</small>
+            <small>{item.isVideo ? "视频渲染中（约 1–3 分钟）…" : "生成中…"}</small>
           </div>}
         </div>;
       })}
     </div>
-    {readyIds.length > 1 && onAdopt && <footer className={styles.mediaGalleryFooter}>
+    {readyImageIds.length > 1 && onAdopt && <footer className={styles.mediaGalleryFooter}>
       <button type="button" className={shell.tonal} disabled={isBusy || allAdopted}
-        onClick={() => void onAdopt(`${batch.key}:all`, { imageIds: readyIds })}>
-        {allAdopted ? "已全部加入配图" : `全部加入配图 (${readyIds.length})`}
+        onClick={() => void onAdopt(`${batch.key}:all`, { imageIds: readyImageIds })}>
+        {allAdopted ? "已全部加入配图" : `全部加入配图 (${readyImageIds.length})`}
       </button>
       <button type="button" className={shell.primary} disabled={isBusy || (allAdopted && coverIsFirstReady)}
-        onClick={() => void onAdopt(`${batch.key}:all-cover`, { imageIds: readyIds, coverId: readyIds[0] })}>
+        onClick={() => void onAdopt(`${batch.key}:all-cover`, { imageIds: readyImageIds, coverId: readyImageIds[0] })}>
         {allAdopted && coverIsFirstReady ? "已设首图为封面" : "全部加入并设首图为封面"}
       </button>
     </footer>}
@@ -618,7 +662,13 @@ function Drawer({ title, open, close, children, className }: { title: string; op
   </div>;
 }
 
-export type PiPanelHandle = { generate: () => void; send: (text: string) => void; focus: () => void; refreshFiles: () => void };
+export type PiPanelHandle = {
+  generate: () => void;
+  send: (text: string) => void;
+  focus: () => void;
+  refreshFiles: () => void;
+  refreshSession: () => Promise<void>;
+};
 
 type Props = {
   draftId: string;
@@ -627,15 +677,22 @@ type Props = {
   currentNote?: { title: string; body: string; tags: string[] };
   currentCoverId?: string | null;
   currentImageIds?: string[];
+  currentVideoId?: string | null;
   name: string | null;
   enabled: boolean;
   leftToggle?: ReactNode;
   headerActions?: ReactNode;
   onRename: () => void;
+  onOpenBrief?: () => void;
+  briefMode?: "original" | "rewrite";
+  briefOpen?: boolean;
+  briefPinned?: boolean;
+  onToggleBrief?: () => void;
   runs: Run[];
   onApply: (run: Run) => Promise<boolean> | void;
   onUndo?: (run: Run) => void;
-  onAdoptMedia?: (input: { imageIds?: string[]; coverId?: string }) => Promise<boolean>;
+  onInspectCandidate?: (runId: string) => void;
+  onAdoptMedia?: (input: { imageIds?: string[]; coverId?: string; videoId?: string }) => Promise<boolean>;
   onResumeMedia?: (runId: string) => Promise<boolean>;
   onRefreshRuns: () => void;
   onSyncXhsReference?: (note: ParsedXhsNote) => void;
@@ -644,6 +701,8 @@ type Props = {
   onStatusChange?: (status: { busy: boolean; pendingUi: boolean; ready: boolean; reason?: string }) => void;
   /** 发送前把右栏正在编辑的内容同步到服务端，返回最新草稿版本。 */
   onSync?: () => Promise<number | null>;
+  generateImagePrompt?: string;
+  generateVideoPrompt?: string;
   handleRef?: React.RefObject<PiPanelHandle | null>;
 };
 
@@ -660,8 +719,8 @@ function normalizeFilesResult(result: PiFilesResult | null | undefined): PiFiles
 }
 
 export function PiPanel({
-  draftId, revision, dirty, currentNote, currentCoverId, currentImageIds, name, enabled, leftToggle, headerActions,
-  onRename, runs, onApply, onUndo, onAdoptMedia, onResumeMedia, onRefreshRuns, onSyncXhsReference, syncedXhsNoteId, onWorkspaceMutated, onStatusChange, onSync, handleRef,
+  draftId, revision, dirty, currentNote, currentCoverId, currentImageIds, currentVideoId, name, enabled, leftToggle, headerActions,
+  onRename, onOpenBrief, briefMode, briefOpen, briefPinned, onToggleBrief, runs, onApply, onUndo, onInspectCandidate, onAdoptMedia, onResumeMedia, onRefreshRuns, onSyncXhsReference, syncedXhsNoteId, onWorkspaceMutated, onStatusChange, onSync, generateImagePrompt, generateVideoPrompt, handleRef,
 }: Props) {
   const session = usePiSession(draftId, enabled);
   const { preferences } = useUserPreferences();
@@ -669,10 +728,8 @@ export function PiPanel({
   const enabledStarterChips = preferences.create.chat.starterChips.filter((item) => item.enabled);
   const [text, setText] = useState("");
   const [drawer, setDrawer] = useState<"files" | null>(null);
-  const [sessionsOpen, setSessionsOpen] = useState(false);
-  const [sessionsLoaded, setSessionsLoaded] = useState(false);
+  const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
-  const [sessions, setSessions] = useState<PiSessionRecord[]>([]);
   const [filesInfo, setFilesInfo] = useState<PiFilesResult>({ files: [], directories: [], totalBytes: 0, maxBytes: MAX_WORKSPACE_BYTES });
   const [copied, setCopied] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -690,16 +747,12 @@ export function PiPanel({
   } | null>(null);
   const [pendingDelete, setPendingDelete] = useState<{ path: string; kind: "file" | "dir"; name: string } | null>(null);
   const [fileError, setFileError] = useState<string | null>(null);
-  const [confirmDeleteSessionId, setConfirmDeleteSessionId] = useState<string | null>(null);
-  const [deletingSessionId, setDeletingSessionId] = useState<string | null>(null);
-  const [sessionError, setSessionError] = useState<string | null>(null);
-  const folderUpload = useRef<HTMLInputElement>(null);
+  const [failedQueueThumbs, setFailedQueueThumbs] = useState<Set<string>>(() => new Set());
   const fileUpload = useRef<HTMLInputElement>(null);
-  const sessionsAnchorRef = useRef<HTMLDivElement>(null);
-  const sessionsBtnRef = useRef<HTMLButtonElement>(null);
-  const sessionsPanelRef = useRef<HTMLDivElement>(null);
+  const modelAnchorRef = useRef<HTMLDivElement>(null);
   const thinkingAnchorRef = useRef<HTMLDivElement>(null);
   const uploadAbort = useRef<AbortController | null>(null);
+  const collectingUpload = useRef(false);
   const dragDepth = useRef(0);
   const feed = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -707,8 +760,54 @@ export function PiPanel({
   const seenStageRuns = useRef(new Set<string>());
   const seenMediaRuns = useRef(new Set<string>());
   const [previewItem, setPreviewItem] = useState<{ url: string; label: string; mediaId: string } | null>(null);
+  const [filePreview, setFilePreview] = useState<{
+    file: PiFile;
+    loading: boolean;
+    error: string | null;
+    text: string | null;
+    mode: "image" | "video" | "markdown" | "text" | "binary";
+  } | null>(null);
   const [adoptingKey, setAdoptingKey] = useState<string | null>(null);
   const lastNotice = session.notices.findLast((item) => item.kind !== "info");
+
+  const openFilePreview = useCallback(async (file: PiFile) => {
+    const lower = file.name.toLowerCase();
+    const isImage = file.mime.startsWith("image/") || /\.(png|jpe?g|webp|gif|svg)$/i.test(lower);
+    const isMarkdown = file.mime === "text/markdown" || /\.(md|markdown)$/i.test(lower);
+    const isText = isMarkdown || file.mime.startsWith("text/") || file.mime === "application/json" || /\.(txt|json|csv|ya?ml|xml|log)$/i.test(lower);
+    if (isImage || file.mime.startsWith("video/")) {
+      setFilePreview({ file, loading: false, error: null, text: null, mode: isImage ? "image" : "video" });
+      return;
+    }
+    if (!isText) {
+      setFilePreview({ file, loading: false, error: null, text: null, mode: "binary" });
+      return;
+    }
+    const mode = isMarkdown ? "markdown" : "text";
+    setFilePreview({ file, loading: true, error: null, text: null, mode });
+    try {
+      const response = await fetch(pi.fileUrl(draftId, file.path), { credentials: "same-origin" });
+      if (!response.ok) throw new Error("无法加载文件内容");
+      const bytes = await response.arrayBuffer();
+      const decoded = new TextDecoder("utf-8").decode(bytes);
+      setFilePreview((prev) => (prev?.file.path === file.path ? { ...prev, loading: false, text: decoded } : prev));
+    } catch (cause) {
+      setFilePreview((prev) => (prev?.file.path === file.path
+        ? { ...prev, loading: false, error: cause instanceof Error ? cause.message : "预览失败" }
+        : prev));
+    }
+  }, [draftId]);
+
+  useEffect(() => {
+    if (!filePreview && !previewItem) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      if (filePreview) setFilePreview(null);
+      else if (previewItem) setPreviewItem(null);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [filePreview, previewItem]);
 
   const [sending, setSending] = useState(false);
   const sendingRef = useRef(false);
@@ -802,6 +901,7 @@ export function PiPanel({
     return normalized;
   }, [draftId]);
 
+  const { refresh: refreshPiSession } = session;
   useEffect(() => {
     if (handleRef) handleRef.current = {
       generate: () => {
@@ -832,14 +932,20 @@ export function PiPanel({
       },
       focus: () => input.current?.focus(),
       refreshFiles: () => { void loadFiles().catch(() => undefined); },
+      refreshSession: () => refreshPiSession(),
     };
-  }, [handleRef, fire, loadFiles, piReady, piReadinessReason, session.state?.busy, session.streaming, session.uiRequests.length]);
+  }, [handleRef, fire, loadFiles, refreshPiSession, piReady, piReadinessReason, session.state?.busy, session.streaming, session.uiRequests.length]);
+
+  useEffect(() => {
+    if (session.status !== "ready" || !session.state?.sessionId) return;
+    window.dispatchEvent(new CustomEvent("zhaixing-pi-sessions-updated", { detail: { draftId } }));
+  }, [draftId, session.status, session.state?.sessionId]);
 
   type InlineArtifact =
     | { kind: "candidate"; runId: string }
     | { kind: "media"; batch: MediaBatch }
     | { kind: "xhsNote"; key: string; note: ParsedXhsNote };
-  type ResolvedCall = { id: string; name: string; args: Record<string, unknown>; status: string; output?: string };
+  type ResolvedCall = { id: string; name: string; status: string; output?: string };
 
   const sessionBusy = Boolean(session.state?.busy);
   const timeline = useMemo(() => {
@@ -890,7 +996,7 @@ export function PiPanel({
             seenStages.add(match[1]);
             out.push({ kind: "candidate", runId: match[1] });
           }
-        } else if (item.name === "star_render_cards" || item.name === "star_generate_images") {
+        } else if (item.name === "star_render_cards" || item.name === "star_generate_images" || item.name === "star_generate_video") {
           const parsed = parseMediaBatchOutput(item.output, item.id);
           if (parsed && !seenBatches.has(parsed.key)) {
             seenBatches.add(parsed.key);
@@ -921,7 +1027,6 @@ export function PiPanel({
         return {
           id: call.id,
           name: call.name,
-          args: call.arguments,
           status: persisted ? (persisted.isError ? "failed" : "done") : live ? live.status : sessionBusy ? "running" : "done",
           output: persisted?.text ?? live?.output,
         };
@@ -936,12 +1041,65 @@ export function PiPanel({
     const orphanArtifacts = collectArtifacts(orphanTools);
     totalInlineCount += orphanArtifacts.length;
 
-    return { callsByIndex, artifactsByIndex, orphanTools, orphanArtifacts, totalInlineCount };
+    const summaries = new Map<number, TurnSummary>();
+    let assistantIndex: number | undefined;
+    let replyIndex: number | undefined;
+    let thought = false;
+    let failed = false;
+    let steps = new Set<string>();
+    let sources = new Map<string, { title: string; url: string }>();
+    const finishTurn = () => {
+      const index = replyIndex ?? assistantIndex;
+      if (index !== undefined && (thought || steps.size || failed)) {
+        const actions = [...steps].slice(0, 3);
+        const text = actions.length ? `思考小结 · ${actions.join("、")}` : failed ? "思考小结 · 部分操作未完成" : "思考小结 · 已梳理当前请求";
+        summaries.set(index, { text: actions.length && failed ? text + "，部分操作未完成" : text, sources: [...sources.values()].slice(0, 5) });
+      }
+      return index;
+    };
+    session.messages.forEach((msg, index) => {
+      if (msg.role === "user") {
+        finishTurn();
+        assistantIndex = replyIndex = undefined;
+        thought = failed = false;
+        steps = new Set();
+        sources = new Map();
+      }
+      if (msg.role !== "assistant") return;
+      assistantIndex = index;
+      if (textOf(msg) || artifactsByIndex.get(index)?.length) replyIndex = index;
+      thought ||= hasThinking(msg);
+      for (const call of callsByIndex.get(index) ?? []) {
+        if (call.status === "failed") failed = true;
+        if (call.status !== "done") continue;
+        const action = ["ls", "read", "grep", "find"].includes(call.name) ? "梳理参考资料" : toolLabels[call.name];
+        if (action) steps.add(action);
+        if (call.name === "star_web_search") {
+          for (const source of webSearchOutputOf(call.output)?.results ?? []) sources.set(source.url, source);
+        }
+      }
+    });
+    const currentSummary = finishTurn();
+    return { summaries, currentSummary, artifactsByIndex, orphanTools, orphanArtifacts, totalInlineCount };
   }, [session.messages, session.tools, session.artifacts, sessionBusy]);
 
+  const scrollRafRef = useRef<number | null>(null);
   useEffect(() => {
     const region = feed.current;
-    if (region && follow.current) region.scrollTop = region.scrollHeight;
+    if (!region || !follow.current) return;
+    if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+    scrollRafRef.current = requestAnimationFrame(() => {
+      scrollRafRef.current = null;
+      if (feed.current && follow.current) {
+        feed.current.scrollTop = feed.current.scrollHeight;
+      }
+    });
+    return () => {
+      if (scrollRafRef.current !== null) {
+        cancelAnimationFrame(scrollRafRef.current);
+        scrollRafRef.current = null;
+      }
+    };
   }, [session.messages.length, session.streaming, session.tools.length, session.uiRequests.length, timeline.totalInlineCount, sending, sessionBusy]);
 
   useEffect(() => {
@@ -967,7 +1125,7 @@ export function PiPanel({
           seenStageRuns.current.add(match[1]);
           added = true;
         }
-      } else if (tool.name === "star_render_cards" || tool.name === "star_generate_images") {
+      } else if (tool.name === "star_render_cards" || tool.name === "star_generate_images" || tool.name === "star_generate_video") {
         const parsed = parseMediaBatchOutput(tool.output, tool.id);
         if (!parsed) continue;
         for (const item of parsed.items) {
@@ -981,7 +1139,7 @@ export function PiPanel({
     if (added) onRefreshRuns();
   }, [session.artifacts, session.tools, onRefreshRuns]);
 
-  const handleAdoptMedia = useCallback(async (key: string, payload: { imageIds?: string[]; coverId?: string }) => {
+  const handleAdoptMedia = useCallback(async (key: string, payload: { imageIds?: string[]; coverId?: string; videoId?: string }) => {
     if (!onAdoptMedia || adoptingKey !== null) return;
     setAdoptingKey(key);
     try {
@@ -990,18 +1148,6 @@ export function PiPanel({
       setAdoptingKey(null);
     }
   }, [onAdoptMedia, adoptingKey]);
-
-  const loadSessions = useCallback(async () => {
-    const result = await pi.sessions(draftId);
-    setSessions(result.sessions);
-    setSessionsLoaded(true);
-  }, [draftId]);
-
-  useEffect(() => {
-    if (!folderUpload.current) return;
-    folderUpload.current.setAttribute("webkitdirectory", "");
-    folderUpload.current.setAttribute("directory", "");
-  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -1016,22 +1162,16 @@ export function PiPanel({
   }, [draftId]);
 
   useEffect(() => {
-    if (!sessionsOpen) return;
-    sessionsPanelRef.current?.focus({ preventScroll: true });
+    if (!modelMenuOpen) return;
     const outside = (event: PointerEvent) => {
-      if (!sessionsAnchorRef.current?.contains(event.target as Node)) {
-        setSessionsOpen(false);
-        setConfirmDeleteSessionId(null);
-        setSessionError(null);
+      if (!modelAnchorRef.current?.contains(event.target as Node)) {
+        setModelMenuOpen(false);
       }
     };
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.defaultPrevented || document.querySelector("dialog:modal")) return;
       event.preventDefault();
-      setSessionsOpen(false);
-      setConfirmDeleteSessionId(null);
-      setSessionError(null);
-      sessionsBtnRef.current?.focus({ preventScroll: true });
+      setModelMenuOpen(false);
     };
     document.addEventListener("pointerdown", outside);
     document.addEventListener("keydown", onKey);
@@ -1039,7 +1179,7 @@ export function PiPanel({
       document.removeEventListener("pointerdown", outside);
       document.removeEventListener("keydown", onKey);
     };
-  }, [sessionsOpen]);
+  }, [modelMenuOpen]);
 
   useEffect(() => {
     if (!thinkingMenuOpen) return;
@@ -1067,6 +1207,7 @@ export function PiPanel({
   );
 
   const submit = async (mode: "send" | "steer" | "followUp") => {
+    if (collectingUpload.current || uploadAbort.current || pendingConflict) return;
     const value = text.trim();
     if (!value) return;
     // 连点发送时只放一次请求进去：同一个输入不该产生两轮对话。
@@ -1074,10 +1215,16 @@ export function PiPanel({
     if (sent) { setText(""); setRefs([]); setWorkspaceRefs([]); }
   };
 
-  const runQuickAction = async (prompt: string) => {
-    const sent = await fire(prompt, "send", "chat");
-    if (sent) { setRefs([]); setWorkspaceRefs([]); }
-  };
+  const fillPromptToInput = useCallback((prompt: string) => {
+    setText(prompt);
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      const len = prompt.length;
+      el.setSelectionRange(len, len);
+    });
+  }, []);
 
   const fallbackModel = useMemo(() => (
     session.models.find((m) => m.provider === "deepseek" && m.id === "deepseek-v4-pro")
@@ -1094,7 +1241,14 @@ export function PiPanel({
   };
 
   const busy = session.state?.busy ?? false;
-  const hasNoteBody = Boolean(currentNote?.body.trim());
+  const currentModel = session.state?.model ?? null;
+  const modelOptions = useMemo(() => {
+    const base = [...session.models];
+    if (currentModel && !base.some((m) => m.provider === currentModel.provider && m.id === currentModel.id)) {
+      base.unshift(currentModel);
+    }
+    return base;
+  }, [session.models, currentModel]);
   const availableLevels = session.state?.availableThinkingLevels?.length
     ? session.state.availableThinkingLevels
     : session.state?.model?.reasoning ? ["off", "high"] : ["off"];
@@ -1207,40 +1361,32 @@ export function PiPanel({
   };
 
   const handleCollected = async (collectPromise: Promise<CollectedUpload> | CollectedUpload) => {
+    if (collectingUpload.current || uploadAbort.current || pendingConflict) return;
+    collectingUpload.current = true;
     setFileError(null);
     setUploadReport(null);
     setPendingConflict(null);
     setPendingDelete(null);
-    const collected = await collectPromise;
-    if (!collected.files.length && !collected.emptyDirs.length && !collected.preSkipped.length) return;
-    const latest = await loadFiles().catch(() => filesInfo);
-    const prepared = prepareUpload(collected, latest.files, latest.directories, latest.totalBytes);
-    if (!prepared.accepted.length && !prepared.emptyDirs.length) {
-      setUploadReport({ savedCount: 0, remappedNames: [], skipped: prepared.skipped });
-      if (prepared.skipped.length > 0) setDrawer("files");
-      return;
-    }
-    if (prepared.conflicts.length > 0) {
-      setPendingConflict(prepared);
-      setDrawer("files");
-      return;
-    }
-    await executeUpload(prepared, "overwrite");
-  };
-
-  const handleDeleteSession = async (item: PiSessionRecord) => {
-    if (busy || deletingSessionId) return;
-    setDeletingSessionId(item.id);
-    setSessionError(null);
     try {
-      await pi.deleteSession(draftId, item.id);
-      setConfirmDeleteSessionId(null);
-      await session.refresh();
-      await loadSessions();
-    } catch (error) {
-      setSessionError(error instanceof Error ? error.message : "删除对话记录失败");
+      const collected = await collectPromise;
+      if (!collected.files.length && !collected.emptyDirs.length && !collected.preSkipped.length) return;
+      const latest = await loadFiles().catch(() => filesInfo);
+      const prepared = prepareUpload(collected, latest.files, latest.directories, latest.totalBytes);
+      if (!prepared.accepted.length && !prepared.emptyDirs.length) {
+        setUploadReport({ savedCount: 0, remappedNames: [], skipped: prepared.skipped });
+        if (prepared.skipped.length > 0) setDrawer("files");
+        return;
+      }
+      if (prepared.conflicts.length > 0) {
+        setPendingConflict(prepared);
+        setDrawer("files");
+        return;
+      }
+      await executeUpload(prepared, "overwrite");
+    } catch {
+      setNotice("无法读取选定的参考文件");
     } finally {
-      setDeletingSessionId(null);
+      collectingUpload.current = false;
     }
   };
 
@@ -1268,6 +1414,7 @@ export function PiPanel({
         currentNote={currentNote}
         onApply={onApply}
         onUndo={onUndo}
+        onInspect={onInspectCandidate}
         onRefresh={onRefreshRuns}
       />;
     }
@@ -1294,6 +1441,7 @@ export function PiPanel({
       runs={runs}
       currentCoverId={currentCoverId}
       currentImageIds={currentImageIds}
+      currentVideoId={currentVideoId}
       busyKey={adoptingKey}
       onPreview={setPreviewItem}
       onAdopt={onAdoptMedia ? handleAdoptMedia : undefined}
@@ -1301,103 +1449,330 @@ export function PiPanel({
     />;
   };
 
+  const hasMessages = session.messages.some((message) => message.role !== "system");
+  const hasUiRequest = session.uiRequests.length > 0;
+  const isLiveTurn = Boolean(sending || (sessionBusy && !hasUiRequest) || session.streaming || session.retryInfo
+    || timeline.orphanTools.some((tool) => tool.status === "running"));
+  const isTurnActive = Boolean(isLiveTurn || hasUiRequest);
+  const showCenteredEmpty = enabled && session.status === "ready" && !hasMessages && !isTurnActive;
+  const showLiveAssistant = (isLiveTurn && !hasUiRequest) || timeline.orphanArtifacts.length > 0;
+  const imagePromptText = generateImagePrompt || "请结合当前笔记内容，为这篇小红书笔记生成配图。";
+  const videoPromptText = generateVideoPrompt || "请结合当前笔记内容，为这篇小红书笔记生成一条 5 秒竖屏短视频。";
+
+  const composerNode = (
+    <div className={styles.composeInner}>
+      {(session.state?.steering.length || session.state?.followUp.length) ? <div className={styles.queue}>
+        {session.state?.steering.map((item, index) => {
+          const display = queueText(item);
+          return <span key={`s${index}`} data-kind="steer" title={`插话 · ${display}`}>
+            <span className={styles.queueText}>插话 · {display}</span>
+          </span>;
+        })}
+        {session.state?.followUp.map((item, index) => {
+          const display = queueText(item);
+          return <span key={`f${index}`} data-kind="follow" title={`追加 · ${display}`}>
+            <span className={styles.queueText}>追加 · {display}</span>
+          </span>;
+        })}
+      </div> : null}
+
+      {showCenteredEmpty && (
+        <div className={styles.emptyChips} role="group" aria-label="快速起步">
+          {enabledStarterChips.map((item) => (
+            <button key={item.id} type="button" data-tone={item.tone} disabled={sending} onClick={() => fillPromptToInput(item.prompt)}>{item.label}</button>
+          ))}
+          <button type="button" disabled={sending} onClick={() => fillPromptToInput(imagePromptText)}>
+            <ImageIcon size={12} aria-hidden="true" />生成图片
+          </button>
+          <button type="button" disabled={sending} onClick={() => fillPromptToInput(videoPromptText)}>
+            <Video size={12} aria-hidden="true" />生成视频
+          </button>
+        </div>
+      )}
+
+      {!showCenteredEmpty && enabled && <div className={styles.quickChips} role="group" aria-label="快捷优化指令">
+        <button type="button" disabled={sending} onClick={() => fillPromptToInput(imagePromptText)}>
+          <ImageIcon size={12} aria-hidden="true" />生成图片
+        </button>
+        <button type="button" disabled={sending} onClick={() => fillPromptToInput(videoPromptText)}>
+          <Video size={12} aria-hidden="true" />生成视频
+        </button>
+        {enabledQuickCommands.map((item) => <button key={item.id} type="button" disabled={sending} onClick={() => fillPromptToInput(item.prompt)}>
+          {item.label}
+        </button>)}
+      </div>}
+
+      {uploading && drawer !== "files" && <div className={styles.wsCard} role="status">
+        <div className={styles.wsCardHead}>
+          <strong>正在导入工作区资料（{uploading.completedFiles} / {uploading.totalFiles}）</strong>
+          <button type="button" onClick={() => uploadAbort.current?.abort()}>取消</button>
+        </div>
+        <div className={styles.progressTrack}>
+          <div className={styles.progressBar} style={{ width: `${uploading.totalFiles ? Math.round((uploading.completedFiles / uploading.totalFiles) * 100) : 100}%` }} />
+        </div>
+        {uploading.currentPath && <small className={styles.muted}>{uploading.currentPath}</small>}
+      </div>}
+
+      <div className={styles.composer} data-centered={showCenteredEmpty ? "true" : undefined}>
+        {(refs.length > 0 || workspaceRefs.length > 0) && <div className={styles.queue}>
+          {workspaceRefs.map((ref) => {
+            const showThumb = ref.kind !== "dir" && isImagePath(ref.path) && !failedQueueThumbs.has(ref.path);
+            const fileName = ref.path.split("/").pop() || ref.path;
+            if (showThumb) {
+              return (
+                <div key={`ws:${ref.path}`} className={styles.queueImageChip} title={ref.path}>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img
+                    src={pi.fileUrl(draftId, ref.path)}
+                    alt={fileName}
+                    className={styles.queueImageThumb}
+                    onError={() => {
+                      setFailedQueueThumbs((prev) => new Set(prev).add(ref.path));
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className={styles.queueImageRemove}
+                    aria-label={`取消引用 ${ref.path}`}
+                    onClick={() => setWorkspaceRefs((items) => items.filter((item) => item.path !== ref.path))}
+                  >
+                    <X size={10} />
+                  </button>
+                </div>
+              );
+            }
+            return (
+              <span key={`ws:${ref.path}`} data-kind="ref" title={ref.path}>
+                {ref.kind === "dir" ? <Folder size={11} aria-hidden="true" /> : isVideoPath(ref.path) ? <Video size={11} aria-hidden="true" /> : <FileText size={11} aria-hidden="true" />}
+                {ref.kind === "dir" ? `${ref.path}/` : ref.path}
+                <button type="button" aria-label={`取消引用 ${ref.path}`} onClick={() => setWorkspaceRefs((items) => items.filter((item) => item.path !== ref.path))}><X size={11} /></button>
+              </span>
+            );
+          })}
+          {refs.map((ref) => <span key={ref.fileId} data-kind="ref">{ref.name} · v{ref.version}
+            <button type="button" aria-label={`取消引用 ${ref.name}`} onClick={() => setRefs((items) => items.filter((item) => item.fileId !== ref.fileId))}><X size={11} /></button>
+          </span>)}
+        </div>}
+        <textarea ref={input} value={text} rows={showCenteredEmpty ? 3 : 2} maxLength={20000} data-entry="conversation-input"
+          aria-label="输入创作想法"
+          onChange={(event) => setText(event.target.value)}
+          onPaste={(event) => {
+            const media = collectPastedMedia(event.clipboardData);
+            if (!media.files.length) return;
+            event.preventDefault();
+            if (busy || sending || collectingUpload.current || uploadAbort.current || pendingConflict) {
+              setNotice("请先完成当前操作，再粘贴图片或视频");
+              return;
+            }
+            void handleCollected(media);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault();
+              void submit(busy ? "followUp" : "send");
+            }
+          }} />
+        <div className={styles.composerBar}>
+          <div className={styles.composerTools} role="toolbar" aria-label="创作工具栏">
+            <button
+              type="button"
+              className={styles.composerIconBtn}
+              title="添加文件（支持文档、图片和视频，也可粘贴媒体到输入框）"
+              aria-label="添加文件"
+              disabled={busy || Boolean(uploading)}
+              onClick={() => fileUpload.current?.click()}
+            >
+              <Paperclip size={15} aria-hidden="true" />
+            </button>
+            {(filesInfo.files.length > 0 || filesInfo.directories.length > 0) && (
+              <button
+                type="button"
+                className={styles.composerWorkspaceBtn}
+                title={`管理已导入的 ${filesInfo.files.length || filesInfo.directories.length} 项参考文件`}
+                aria-label="管理已导入资料"
+                onClick={() => {
+                  setFileError(null);
+                  setDrawer("files");
+                  void loadFiles().catch((cause) => setFileError(cause instanceof Error ? cause.message : "无法读取参考资料"));
+                }}
+              >
+                <FolderOpen size={13} aria-hidden="true" />
+                <span className={styles.wsBtnPrefix}>已导入</span>
+                <span className={styles.wsBtnCount}>{filesInfo.files.length || filesInfo.directories.length}</span>
+                <span className={styles.wsBtnSuffix}>项</span>
+              </button>
+            )}
+            <span className={styles.composerDivider} aria-hidden="true" />
+            <div className={styles.modelAnchor} ref={modelAnchorRef}>
+              <button
+                type="button"
+                className={styles.composerModelBtn}
+                aria-label="写作模型"
+                aria-haspopup="listbox"
+                aria-expanded={modelMenuOpen}
+                title={currentModel ? `切换写作模型：${currentModel.name}` : "切换写作模型"}
+                disabled={busy || session.status !== "ready" || modelOptions.length === 0}
+                onClick={() => {
+                  setThinkingMenuOpen(false);
+                  setModelMenuOpen((open) => !open);
+                }}
+              >
+                <Cpu size={13} className={styles.composerModelIcon} aria-hidden="true" />
+                <span className={styles.composerModelLabel}>{currentModel?.name ?? "写作模型"}</span>
+                <ChevronDown size={12} className={styles.composerModelChevron} aria-hidden="true" />
+              </button>
+              {modelMenuOpen && modelOptions.length > 0 && (
+                <div className={styles.modelMenu} role="listbox" aria-label="选择写作模型">
+                  {modelOptions.map((model: PiModel) => {
+                    const selected = Boolean(currentModel && model.provider === currentModel.provider && model.id === currentModel.id);
+                    return (
+                      <button
+                        key={`${model.provider}/${model.id}`}
+                        type="button"
+                        role="option"
+                        aria-selected={selected}
+                        className={styles.modelMenuItem}
+                        onClick={() => {
+                          setModelMenuOpen(false);
+                          if (!selected) void session.setModel(model.provider, model.id);
+                        }}
+                      >
+                        <div className={styles.modelMenuItemText}>
+                          <strong>{model.name}</strong>
+                          <small>{model.provider}</small>
+                        </div>
+                        {selected && <Check size={13} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+            <div className={styles.thinkingAnchor} ref={thinkingAnchorRef}>
+              <button
+                type="button"
+                className={styles.composerModeBtn}
+                aria-haspopup="menu"
+                aria-expanded={thinkingMenuOpen}
+                aria-pressed={thinkingActive}
+                disabled={busy || session.status !== "ready" || !supportsThinking}
+                title={supportsThinking ? `当前思考档位：${THINKING_META[currentThinking]?.label ?? currentThinking}` : "当前模型不支持调整思考档位"}
+                onClick={() => {
+                  setModelMenuOpen(false);
+                  setThinkingMenuOpen((open) => !open);
+                }}
+              >
+                <ThinkingPrismIcon size={16} active={thinkingActive} className={styles.thinkingPrismIcon} />
+                <span className={styles.composerModeLabel}>{supportsThinking ? (THINKING_META[currentThinking]?.short ?? currentThinking) : "不支持思考"}</span>
+                {supportsThinking && <ChevronDown size={12} className={styles.composerModeChevron} aria-hidden="true" />}
+              </button>
+              {thinkingMenuOpen && supportsThinking && (
+                <div className={styles.thinkingMenu} role="menu" aria-label="选择思考档位">
+                  {availableLevels.map((level) => {
+                    const meta = THINKING_META[level] ?? { label: level, short: level, desc: "" };
+                    const checked = level === currentThinking;
+                    return (
+                      <button
+                        key={level}
+                        type="button"
+                        role="menuitemradio"
+                        aria-checked={checked}
+                        className={styles.thinkingMenuItem}
+                        onClick={() => {
+                          setThinkingMenuOpen(false);
+                          if (level !== currentThinking) void session.setThinking(level);
+                        }}
+                      >
+                        <div className={styles.thinkingMenuText}>
+                          <strong>{meta.label}</strong>
+                          {meta.desc && <small>{meta.desc}</small>}
+                        </div>
+                        {checked && <Check size={13} aria-hidden="true" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+          <div className={styles.composerActions}>
+            {busy
+              ? <>
+                <button type="button" className={shell.quiet} disabled={!text.trim() || sending} onClick={() => void submit("steer")}><Zap size={13} />插话</button>
+                <button type="button" className={shell.tonal} disabled={!text.trim() || sending} onClick={() => void submit("followUp")}><Send size={13} />追加</button>
+                <button type="button" className={styles.stopCircleBtn} title="停止生成" aria-label="停止" onClick={() => void session.stop()}><Square size={12} /></button>
+              </>
+              : <button type="button" className={styles.sendBtn} title="Enter 发送 · Shift+Enter 换行" aria-label="发送" disabled={!text.trim() || sending || Boolean(uploading || pendingConflict) || session.status !== "ready"} onClick={() => void submit("send")}><ArrowUp size={16} aria-hidden="true" /></button>}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+
   return <>
-    <header className={`${shell.panelHead} ${shell.conversationHead}`}>
+    <header className={shell.briefStrip}>
       <div className={shell.headLeft}>
         {leftToggle}
-        <h1 tabIndex={-1} data-entry="conversation">
+        <h1 tabIndex={-1} data-entry="conversation" className={shell.briefTitleHeading}>
           <button type="button" className={shell.noteName} title="重命名笔记" disabled={busy} onClick={onRename}>
             <span>{name || "未命名笔记"}</span>
           </button>
         </h1>
-        <span
-          className={styles.statusDot}
-          data-status={session.status}
-          title={`${session.status === "ready" ? "助手已就绪" : session.status === "error" ? "连接离线" : "正在连接"}${session.state?.model?.name ? ` · ${session.state.model.name}` : ""}`}
-          aria-label={session.status === "ready" ? "助手已就绪" : session.status === "error" ? "助手离线" : "正在连接"}
-        />
-      </div>
-      <div className={shell.toolbarActions}>
-        <div className={styles.sessionAnchor} ref={sessionsAnchorRef}>
+        <span className="sr-only" role="status">
+          {session.status === "ready" ? "助手已就绪" : session.status === "error" ? "助手离线" : "正在连接"}
+        </span>
+        {!briefPinned && onToggleBrief && (
           <button
-            ref={sessionsBtnRef}
             type="button"
-            title="对话记录"
-            aria-label="对话"
-            aria-controls={sessionsOpen ? "creation-sessions" : undefined}
-            aria-expanded={sessionsOpen}
-            onClick={() => {
-              const next = !sessionsOpen;
-              setConfirmDeleteSessionId(null);
-              setSessionError(null);
-              setSessionsOpen(next);
-              if (next) {
-                void loadSessions().catch((cause) => setSessionError(cause instanceof Error ? cause.message : "无法读取对话记录"));
-              }
-            }}
+            className={shell.briefStripMain}
+            aria-expanded={briefOpen}
+            title="打开创作 Brief 设置"
+            onClick={onToggleBrief}
           >
-            <MessageSquare size={14} aria-hidden="true" />对话
+            <span className={shell.briefModeBadge}>{briefMode === "rewrite" ? "仿写" : "原创"}</span>
           </button>
-          {sessionsOpen && (
-            <div
-              id="creation-sessions"
-              ref={sessionsPanelRef}
-              tabIndex={-1}
-              role="region"
-              aria-labelledby="sessions-title"
-              className={styles.sessionPopover}
-            >
-              <div className={styles.sessionPopoverHead}>
-                <h2 id="sessions-title">当前草稿对话</h2>
-                <div className={styles.sessionHeadActions}>
-                  <button type="button" disabled={busy} onClick={async () => { await pi.sessionsAction(draftId, "new", { name: "新对话" }); await session.refresh(); await loadSessions(); }}>
-                    <Plus size={13} aria-hidden="true" />新建
-                  </button>
-                  <button type="button" disabled={busy} onClick={async () => { const labelName = window.prompt("对话名称"); if (!labelName) return; await pi.rename(draftId, labelName); await loadSessions(); }}>
-                    重命名
-                  </button>
-                </div>
-              </div>
-
-              {sessionError && <div className={styles.wsCard} data-kind="danger" role="alert">
-                <div className={styles.wsCardHead}><strong>操作提示</strong><button type="button" aria-label="关闭错误提示" onClick={() => setSessionError(null)}><X size={13} /></button></div>
-                <span>{sessionError}</span>
-              </div>}
-
-              {sessionsLoaded && sessions.length === 0 && <p className={styles.muted}>当前草稿还没有历史对话。</p>}
-              <ul className={styles.list}>
-                {sessions.map((item) => {
-                  const displayLabel = item.label || (item.active ? "当前对话" : "历史对话");
-                  const confirming = confirmDeleteSessionId === item.id;
-                  const deleting = deletingSessionId === item.id;
-                  return <li key={item.id} data-active={item.active}>
-                    <div><strong>{displayLabel}</strong><small>{new Date(item.updatedAt).toLocaleString("zh-CN")}</small></div>
-                    <div className={styles.sessionActions}>
-                      {confirming ? <>
-                        <button type="button" className={styles.sessionConfirmDanger} disabled={busy || deleting}
-                          onClick={() => void handleDeleteSession(item)}>{deleting ? "删除中…" : "确认删除"}</button>
-                        <button type="button" disabled={deleting} onClick={() => setConfirmDeleteSessionId(null)}>取消</button>
-                      </> : <>
-                        {item.active ? <span className={styles.current}>当前</span>
-                          : <button type="button" disabled={busy || Boolean(deletingSessionId)} onClick={async () => { await pi.sessionsAction(draftId, "switch", { sessionId: item.id }); await session.refresh(); await loadSessions(); setSessionsOpen(false); }}>切换</button>}
-                        <button type="button" className={styles.sessionDeleteBtn} disabled={busy || Boolean(deletingSessionId)}
-                          aria-label={`删除对话 ${displayLabel}`} title="删除对话"
-                          onClick={() => { setSessionError(null); setConfirmDeleteSessionId(item.id); }}>
-                          <Trash2 size={13} aria-hidden="true" />
-                        </button>
-                      </>}
-                    </div>
-                  </li>;
-                })}
-              </ul>
-            </div>
-          )}
-        </div>
+        )}
+      </div>
+      <div className={shell.briefStripRight}>
         {headerActions}
+        {!briefPinned && onToggleBrief && (
+          <button
+            type="button"
+            className={shell.briefStripBtn}
+            onClick={onToggleBrief}
+          >
+            {briefOpen ? "收起 Brief" : "设置 Brief"}
+          </button>
+        )}
       </div>
     </header>
 
-    <div ref={feed} className={`${shell.panelBody} ${styles.feed}`} role="log" aria-label="创作对话">
+    <input
+      ref={fileUpload}
+      type="file"
+      multiple
+      hidden
+      data-entry="pi-file-upload"
+      onChange={(event) => {
+        const list = event.target.files;
+        const collected = list ? collectFromFileList(list) : null;
+        event.target.value = "";
+        if (collected) void handleCollected(collected);
+      }}
+    />
+
+    <div
+      ref={feed}
+      className={`${shell.panelBody} ${styles.feed}`}
+      data-empty={showCenteredEmpty ? "true" : undefined}
+      role="log"
+      aria-label="创作对话"
+      onScroll={() => {
+        const el = feed.current;
+        if (!el) return;
+        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+      }}
+    >
       <div className={styles.feedInner}>
       {session.status === "error" && <div className={styles.notice} role="alert">
         <CircleAlert size={15} />{session.error}
@@ -1420,39 +1795,53 @@ export function PiPanel({
         </button>
       </div>}
       {!enabled && <div className={styles.empty}><p>写作模型尚未配置，联系管理员配置后即可开始对话创作。</p></div>}
-      {enabled && session.status === "ready" && !sending && !sessionBusy && !session.streaming && !session.messages.some((message) => message.role !== "system") &&
+      {showCenteredEmpty && (
         <div className={styles.empty}>
           <div className={styles.emptyHero}>
-            <HeroOrbitSparkles className={styles.emptyHeroSparkles} />
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/brand-icon.png" alt="摘星助手" width={136} height={136} className={styles.emptyHeroIcon} />
-            <HeroCloudDoodle className={styles.emptyHeroCloud} />
+            <BerryStarburst size={78} />
           </div>
-          <h3 className={styles.emptyTitle}>
-            <SparkleFourPoint className={styles.heroTitleStar} />
-            <span className={styles.heroTitleText}>
-              和摘星助手一起写笔记
-              <HeroTitleUnderline className={styles.heroTitleUnderline} />
-            </span>
-            <TitleEmphasisStrokes className={styles.heroTitleEmphasis} />
-          </h3>
-          <p>说出你的灵感或产品卖点，我会在关键节点和你对齐方向，同步生成小红书文案与 3:4 配图卡片。</p>
-          {enabledStarterChips.length > 0 && (
-            <div className={styles.emptyChips} role="group" aria-label="快速起步">
-              {enabledStarterChips.map((item) => (
-                <button key={item.id} type="button" data-tone={item.tone} disabled={sending || sessionBusy} onClick={() => void fire(item.prompt, "send", "chat")}>{item.label}</button>
-              ))}
-            </div>
-          )}
+          <h3 className={styles.emptyTitle}>和摘星助手一起写这篇笔记</h3>
+          <p className={styles.emptySub}>说出你的灵感、核心卖点或从素材库引用笔记，我会在关键节点与你对齐，同步产出文案与 3:4 配图卡片。</p>
+
+          {composerNode}
+
           <div className={styles.emptyActions}>
-            <button type="button" className={styles.emptyPrimaryBtn} disabled={sending || sessionBusy} onClick={() => void fire("按当前创作设置生成一篇完整笔记。", "send", "generate")}>
-              <Sparkles size={14} aria-hidden="true" />按左栏设置生成初稿
+            <button
+              type="button"
+              className={styles.emptyPrimaryBtn}
+              title="按创作 Brief 生成初稿"
+              aria-label="按创作 Brief 生成初稿"
+              disabled={sending || sessionBusy}
+              onClick={() => void fire("按当前创作设置生成一篇完整笔记。", "send", "generate")}
+            >
+              <Sparkles size={14} aria-hidden="true" />
+              <span className={styles.emptyActionLabel}>按创作 Brief 生成初稿</span>
             </button>
-            <button type="button" className={shell.quiet} onClick={() => input.current?.focus()}>
-              <PenLine size={14} aria-hidden="true" />直接输入想法
+            {onOpenBrief && (
+              <button
+                type="button"
+                className={shell.quiet}
+                title="调整创作 Brief"
+                aria-label="调整创作 Brief"
+                onClick={onOpenBrief}
+              >
+                <SlidersHorizontal size={14} aria-hidden="true" />
+                <span className={styles.emptyActionLabel}>调整创作 Brief</span>
+              </button>
+            )}
+            <button
+              type="button"
+              className={shell.quiet}
+              title="直接输入想法"
+              aria-label="直接输入想法"
+              onClick={() => input.current?.focus()}
+            >
+              <PenLine size={14} aria-hidden="true" />
+              <span className={styles.emptyActionLabel}>直接输入想法</span>
             </button>
           </div>
-        </div>}
+        </div>
+      )}
 
       {session.messages.map((message, index) => {
         if (message.role === "system" || message.role === "toolResult") return null;
@@ -1460,13 +1849,12 @@ export function PiPanel({
           const said = spoken(textOf(message));
           return <article className={styles.user} key={index}>
             <p>{said.text}</p>
-            {said.contextual && <span className={styles.contextTag} title="已同步左栏的主题、卖点、人群和当前正文">已带入笔记设置</span>}
+            {said.contextual && <span className={styles.contextTag} title="已同步创作 Brief 的主题、卖点、人群和当前正文">已带入笔记设置</span>}
           </article>;
         }
         if (message.role !== "assistant") return null;
-        const thinking = thinkingOf(message);
         const body = textOf(message);
-        const calls = timeline.callsByIndex.get(index) ?? [];
+        const summary = isLiveTurn && index === timeline.currentSummary ? undefined : timeline.summaries.get(index);
         const inlineArtifacts = timeline.artifactsByIndex.get(index) ?? [];
         const stopReason = typeof (message as { stopReason?: unknown }).stopReason === "string"
           ? (message as { stopReason: string }).stopReason
@@ -1478,8 +1866,8 @@ export function PiPanel({
           ? (message as { model: string }).model
           : undefined;
         const isErrorTurn = stopReason === "error";
-        const isAbortedEmpty = stopReason === "aborted" && !thinking && !body && !calls.length && !inlineArtifacts.length;
-        if (!thinking && !body && !calls.length && !inlineArtifacts.length && !isErrorTurn && !isAbortedEmpty) {
+        const isAbortedEmpty = stopReason === "aborted" && !body && !inlineArtifacts.length;
+        if (!summary && !body && !inlineArtifacts.length && !isErrorTurn && !isAbortedEmpty) {
           return null;
         }
         const retryPromptText = isErrorTurn ? lastUserPromptBefore(session.messages, index) : "";
@@ -1489,59 +1877,66 @@ export function PiPanel({
           && (session.state?.model?.provider !== fallbackModel.provider || session.state?.model?.id !== fallbackModel.id),
         );
         return <article className={styles.assistant} key={index}>
-          {thinking && <details className={styles.thinking}><summary>思考过程</summary><pre>{thinking}</pre></details>}
-          {calls.map((call) => <ToolCard key={call.id} name={call.name} args={call.args} status={call.status} output={call.output} />)}
-          {body && <Markdown text={body} />}
-          {isErrorTurn && !body && <div className={styles.assistantErrorCard} role="alert">
-            <div className={styles.assistantErrorHead}>
-              <CircleAlert size={14} aria-hidden="true" />
-              <strong>模型回复失败{messageModel ? `（${messageModel}）` : ""}</strong>
-            </div>
-            <p className={styles.assistantErrorText}>{formatPiModelError(errorMessage)}</p>
-            {isLatestAssistant && retryPromptText && <div className={styles.assistantErrorActions}>
-              <button
-                type="button"
-                className={shell.tonal}
-                disabled={sending || busy}
-                onClick={() => { void handleRetryTurn(retryPromptText, false); }}
-              >
-                <RotateCcw size={13} aria-hidden="true" />重试
-              </button>
-              {canSwitchFallback && fallbackModel && <button
-                type="button"
-                className={shell.primary}
-                disabled={sending || busy}
-                onClick={() => { void handleRetryTurn(retryPromptText, true); }}
-              >
-                <Zap size={13} aria-hidden="true" />切换回 {fallbackModel.name} 并重试
-              </button>}
+          <div className={styles.assistantGlyph} aria-hidden="true">
+            <BerryStarburst size={22} />
+          </div>
+          <div className={styles.assistantBody}>
+            {summary && <ThoughtSummary summary={summary} />}
+            {body && <Markdown text={body} />}
+            {isErrorTurn && !body && <div className={styles.assistantErrorCard} role="alert">
+              <div className={styles.assistantErrorHead}>
+                <CircleAlert size={14} aria-hidden="true" />
+                <strong>模型回复失败{messageModel ? `（${messageModel}）` : ""}</strong>
+              </div>
+              <p className={styles.assistantErrorText}>{formatPiModelError(errorMessage)}</p>
+              {isLatestAssistant && retryPromptText && <div className={styles.assistantErrorActions}>
+                <button
+                  type="button"
+                  className={shell.tonal}
+                  disabled={sending || busy}
+                  onClick={() => { void handleRetryTurn(retryPromptText, false); }}
+                >
+                  <RotateCcw size={13} aria-hidden="true" />重试
+                </button>
+                {canSwitchFallback && fallbackModel && <button
+                  type="button"
+                  className={shell.primary}
+                  disabled={sending || busy}
+                  onClick={() => { void handleRetryTurn(retryPromptText, true); }}
+                >
+                  <Zap size={13} aria-hidden="true" />切换回 {fallbackModel.name} 并重试
+                </button>}
+              </div>}
             </div>}
-          </div>}
-          {isAbortedEmpty && <p className={styles.abortedNote}>已中止本次生成</p>}
-          {body && <div className={styles.messageActions}>
-            <button type="button" title="复制这条回复" aria-label="复制这条回复" onClick={async () => {
-              try {
-                await navigator.clipboard.writeText(body);
-                setCopied(index);
-                setTimeout(() => setCopied(null), 1600);
-              } catch {
-                setNotice("浏览器拒绝了剪贴板访问，可以手动选中文案复制");
-              }
-            }}>{copied === index ? <Check size={13} /> : <Copy size={13} />}{copied === index ? "已复制" : "复制"}</button>
-          </div>}
-          {inlineArtifacts.map(renderArtifact)}
+            {isAbortedEmpty && <p className={styles.abortedNote}>已中止本次生成</p>}
+            {body && <div className={styles.messageActions}>
+              <button type="button" title="复制这条回复" aria-label="复制这条回复" onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(body);
+                  setCopied(index);
+                  setTimeout(() => setCopied(null), 1600);
+                } catch {
+                  setNotice("浏览器拒绝了剪贴板访问，可以手动选中文案复制");
+                }
+              }}>{copied === index ? <Check size={13} /> : <Copy size={13} />}{copied === index ? "已复制" : "复制"}</button>
+            </div>}
+            {inlineArtifacts.map(renderArtifact)}
+          </div>
         </article>;
       })}
 
-      {(Boolean(session.streaming || session.retryInfo || timeline.orphanTools.length > 0 || sending || (sessionBusy && session.uiRequests.length === 0))) && <article className={styles.assistant}>
-        {session.streaming?.thinking && <details className={styles.thinking} open><summary>正在思考</summary><pre>{session.streaming.thinking}</pre></details>}
-        {timeline.orphanTools.map((tool) => <ToolCard key={tool.id} name={tool.name} args={tool.args} status={tool.status} output={tool.output} />)}
-        {session.retryInfo
-          ? <p className={styles.working}><Loader2 size={14} className={styles.spin} />模型高峰拥堵，正在自动重试（第 {session.retryInfo.attempt}/{session.retryInfo.maxAttempts} 次）…</p>
-          : session.streaming?.text
-            ? <Markdown text={session.streaming.text} />
-            : !session.streaming?.thinking && <p className={styles.working}><Loader2 size={14} className={styles.spin} />{timeline.orphanTools.some((tool) => tool.status === "running") ? "正在执行工具…" : "正在构思内容…"}</p>}
-        {timeline.orphanArtifacts.map(renderArtifact)}
+      {showLiveAssistant && <article className={styles.assistant}>
+        <div className={styles.assistantGlyph} aria-hidden="true">
+          <BerryStarburst size={22} />
+        </div>
+        <div className={styles.assistantBody}>
+          {session.retryInfo
+            ? <p className={styles.working}><Loader2 size={14} className={styles.spin} />模型高峰拥堵，正在自动重试（第 {session.retryInfo.attempt}/{session.retryInfo.maxAttempts} 次）…</p>
+            : session.streaming?.text
+              ? <Markdown text={session.streaming.text} />
+              : isLiveTurn && !hasUiRequest && <ThinkingStatus />}
+          {timeline.orphanArtifacts.map(renderArtifact)}
+        </div>
       </article>}
 
       {session.uiRequests.map((request) => (
@@ -1567,209 +1962,11 @@ export function PiPanel({
       </div>
     </div>
 
-    <footer className={`${shell.compose} ${styles.composeArea}`}>
-      <div className={styles.composeInner}>
-        {(session.state?.steering.length || session.state?.followUp.length) ? <div className={styles.queue}>
-          {session.state?.steering.map((item, index) => {
-            const display = queueText(item);
-            return <span key={`s${index}`} data-kind="steer" title={`插话 · ${display}`}>
-              <span className={styles.queueText}>插话 · {display}</span>
-            </span>;
-          })}
-          {session.state?.followUp.map((item, index) => {
-            const display = queueText(item);
-            return <span key={`f${index}`} data-kind="follow" title={`追加 · ${display}`}>
-              <span className={styles.queueText}>追加 · {display}</span>
-            </span>;
-          })}
-        </div> : null}
-
-        <div className={styles.composerDoodleRail} data-sketch-doodle="">
-          <HeartWaveDoodle className={styles.heartWave} />
-          <SleepingCatDoodle className={styles.sleepingCat} />
-        </div>
-
-        {enabled && hasNoteBody && session.status === "ready" && enabledQuickCommands.length > 0 && <div className={styles.quickChips} role="group" aria-label="快捷优化指令">
-          {enabledQuickCommands.map((item) => <button key={item.id} type="button" disabled={sending || busy} onClick={() => void runQuickAction(item.prompt)}>
-            {item.label}
-          </button>)}
-        </div>}
-
-        {uploading && drawer !== "files" && <div className={styles.wsCard} role="status">
-          <div className={styles.wsCardHead}>
-            <strong>正在导入工作区资料（{uploading.completedFiles} / {uploading.totalFiles}）</strong>
-            <button type="button" onClick={() => uploadAbort.current?.abort()}>取消</button>
-          </div>
-          <div className={styles.progressTrack}>
-            <div className={styles.progressBar} style={{ width: `${uploading.totalFiles ? Math.round((uploading.completedFiles / uploading.totalFiles) * 100) : 100}%` }} />
-          </div>
-          {uploading.currentPath && <small className={styles.muted}>{uploading.currentPath}</small>}
-        </div>}
-
-        <input
-          ref={folderUpload}
-          type="file"
-          multiple
-          hidden
-          data-entry="pi-folder-upload"
-          onChange={(event) => {
-            const list = event.target.files;
-            const collected = list ? collectFromFileList(list) : null;
-            event.target.value = "";
-            if (collected) void handleCollected(collected);
-          }}
-        />
-        <input
-          ref={fileUpload}
-          type="file"
-          multiple
-          hidden
-          data-entry="pi-file-upload"
-          onChange={(event) => {
-            const list = event.target.files;
-            const collected = list ? collectFromFileList(list) : null;
-            event.target.value = "";
-            if (collected) void handleCollected(collected);
-          }}
-        />
-
-        <div className={styles.composer}>
-          {(refs.length > 0 || workspaceRefs.length > 0) && <div className={styles.queue}>
-            {workspaceRefs.map((ref) => <span key={`ws:${ref.path}`} data-kind="ref" title={ref.path}>
-              {ref.kind === "dir" ? <Folder size={11} aria-hidden="true" /> : <FileText size={11} aria-hidden="true" />}
-              {ref.kind === "dir" ? `${ref.path}/` : ref.path}
-              <button type="button" aria-label={`取消引用 ${ref.path}`} onClick={() => setWorkspaceRefs((items) => items.filter((item) => item.path !== ref.path))}><X size={11} /></button>
-            </span>)}
-            {refs.map((ref) => <span key={ref.fileId} data-kind="ref">{ref.name} · v{ref.version}
-              <button type="button" aria-label={`取消引用 ${ref.name}`} onClick={() => setRefs((items) => items.filter((item) => item.fileId !== ref.fileId))}><X size={11} /></button>
-            </span>)}
-          </div>}
-          <textarea ref={input} value={text} rows={2} maxLength={20000} data-entry="conversation-input"
-            placeholder={busy ? "助手正在撰写中，发送将排队或点「插话」立即补充…" : "说说想写的主题、卖点，或直接指示「做 3 张卡片 / 换个钩子」…"}
-            onChange={(event) => setText(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
-                event.preventDefault();
-                void submit(busy ? "followUp" : "send");
-              }
-            }} />
-          <div className={styles.composerBar}>
-            <div className={styles.composerTools} role="toolbar" aria-label="创作工具栏">
-              <button
-                type="button"
-                className={styles.composerIconBtn}
-                title="添加文件"
-                aria-label="添加文件"
-                disabled={busy || Boolean(uploading)}
-                onClick={() => fileUpload.current?.click()}
-              >
-                <Paperclip size={15} aria-hidden="true" />
-              </button>
-              <button
-                type="button"
-                className={styles.composerIconBtn}
-                title="添加工作文件夹"
-                aria-label="添加工作文件夹"
-                disabled={busy || Boolean(uploading)}
-                onClick={() => folderUpload.current?.click()}
-              >
-                <FolderPlus size={15} aria-hidden="true" />
-              </button>
-              {(filesInfo.files.length > 0 || filesInfo.directories.length > 0) && (
-                <button
-                  type="button"
-                  className={styles.composerWorkspaceBtn}
-                  title="管理已导入的文件与工作文件夹"
-                  aria-label="管理已导入资料"
-                  onClick={() => {
-                    setFileError(null);
-                    setDrawer("files");
-                    void loadFiles().catch((cause) => setFileError(cause instanceof Error ? cause.message : "无法读取参考资料"));
-                  }}
-                >
-                  <FolderOpen size={13} aria-hidden="true" />
-                  <span>已导入 {filesInfo.files.length || filesInfo.directories.length} 项</span>
-                </button>
-              )}
-              <span className={styles.composerDivider} aria-hidden="true" />
-              <select
-                className={styles.composerModel}
-                aria-label="写作模型"
-                title="切换写作模型"
-                disabled={busy || session.status !== "ready" || (session.models.length === 0 && !session.state?.model)}
-                value={session.state?.model ? `${session.state.model.provider}/${session.state.model.id}` : ""}
-                onChange={(event) => {
-                  if (!event.target.value) return;
-                  setThinkingMenuOpen(false);
-                  const [provider, id] = event.target.value.split("/");
-                  void session.setModel(provider, id);
-                }}
-              >
-                {session.models.length === 0 && !session.state?.model && <option value="">写作模型</option>}
-                {!session.models.some((model) => `${model.provider}/${model.id}` === (session.state?.model ? `${session.state.model.provider}/${session.state.model.id}` : "")) && session.state?.model && (
-                  <option value={`${session.state.model.provider}/${session.state.model.id}`}>{session.state.model.name}</option>
-                )}
-                {session.models.map((model: PiModel) => (
-                  <option key={`${model.provider}/${model.id}`} value={`${model.provider}/${model.id}`}>{model.name}</option>
-                ))}
-              </select>
-              <div className={styles.thinkingAnchor} ref={thinkingAnchorRef}>
-                <button
-                  type="button"
-                  className={styles.composerModeBtn}
-                  aria-haspopup="menu"
-                  aria-expanded={thinkingMenuOpen}
-                  aria-pressed={thinkingActive}
-                  disabled={busy || session.status !== "ready" || !supportsThinking}
-                  title={supportsThinking ? `当前思考档位：${THINKING_META[currentThinking]?.label ?? currentThinking}` : "当前模型不支持调整思考档位"}
-                  onClick={() => setThinkingMenuOpen((open) => !open)}
-                >
-                  {thinkingActive ? <Sparkles size={13} aria-hidden="true" /> : <Zap size={13} aria-hidden="true" />}
-                  <span>{supportsThinking ? (THINKING_META[currentThinking]?.short ?? currentThinking) : "不支持思考"}</span>
-                  {supportsThinking && <ChevronDown size={12} aria-hidden="true" />}
-                </button>
-                {thinkingMenuOpen && supportsThinking && (
-                  <div className={styles.thinkingMenu} role="menu" aria-label="选择思考档位">
-                    {availableLevels.map((level) => {
-                      const meta = THINKING_META[level] ?? { label: level, short: level, desc: "" };
-                      const checked = level === currentThinking;
-                      return (
-                        <button
-                          key={level}
-                          type="button"
-                          role="menuitemradio"
-                          aria-checked={checked}
-                          className={styles.thinkingMenuItem}
-                          onClick={() => {
-                            setThinkingMenuOpen(false);
-                            if (level !== currentThinking) void session.setThinking(level);
-                          }}
-                        >
-                          <div className={styles.thinkingMenuText}>
-                            <strong>{meta.label}</strong>
-                            {meta.desc && <small>{meta.desc}</small>}
-                          </div>
-                          {checked && <Check size={13} aria-hidden="true" />}
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </div>
-            <div className={styles.composerActions}>
-              {busy
-                ? <>
-                  <button type="button" className={shell.quiet} disabled={!text.trim() || sending} onClick={() => void submit("steer")}><Zap size={14} />插话</button>
-                  <button type="button" className={shell.tonal} disabled={!text.trim() || sending} onClick={() => void submit("followUp")}><Send size={14} />追加</button>
-                  <button type="button" className={shell.quiet} onClick={() => void session.stop()}><Square size={13} />停止</button>
-                </>
-                : <button type="button" className={styles.sendPastelBtn} title="Enter 发送 · Shift+Enter 换行" disabled={!text.trim() || sending || session.status !== "ready"} onClick={() => void submit("send")}><Send size={14} />发送</button>}
-            </div>
-          </div>
-        </div>
-      </div>
-    </footer>
+    {!showCenteredEmpty && (
+      <footer className={`${shell.compose} ${styles.composeArea}`}>
+        {composerNode}
+      </footer>
+    )}
 
     <Drawer title="参考资料" open={drawer === "files"} close={() => { setPendingDelete(null); setPendingConflict(null); setDrawer(null); }}>
       <div
@@ -1800,14 +1997,12 @@ export function PiPanel({
         }}
       >
         <div className={styles.drawerActions}>
-          <button type="button" disabled={busy || Boolean(uploading)} onClick={() => folderUpload.current?.click()}><FolderUp size={14} />选择文件夹</button>
           <button type="button" disabled={busy || Boolean(uploading)} onClick={() => fileUpload.current?.click()}><Upload size={14} />上传文件</button>
           <button type="button" disabled={Boolean(uploading)} onClick={() => void loadFiles()}><RefreshCw size={13} />刷新</button>
           <span className={styles.quota}>{formatBytes(filesInfo.totalBytes)} / {formatBytes(filesInfo.maxBytes)}</span>
-          <small className={styles.muted}>上传产品资料、卖点文档或参考文件夹（支持直接拖拽）。点击「引用」即可在下一句对话中让助手参考。</small>
         </div>
 
-        {dragging && <div className={styles.dropBanner}><FolderUp size={15} />松开鼠标即可导入文件或文件夹</div>}
+        {dragging && <div className={styles.dropBanner}><Upload size={15} />松开鼠标即可导入文件</div>}
         {busy && <p className={styles.busyBanner}>助手正在回复中，暂时不能上传或删除参考资料。</p>}
         {fileError && <div className={styles.wsCard} data-kind="danger" role="alert">
           <div className={styles.wsCardHead}><strong>操作提示</strong><button type="button" aria-label="关闭错误提示" onClick={() => setFileError(null)}><X size={13} /></button></div>
@@ -1863,16 +2058,49 @@ export function PiPanel({
           ? <p className={styles.muted}>还没有上传参考资料。点击「选择文件夹」「上传文件」，或将文件夹直接拖到这里。</p>
           : <WorkspaceTree
             nodes={fileTree}
-            draftId={draftId}
             expanded={expandedDirs}
             onToggle={toggleDir}
             workspaceRefs={workspaceRefs}
             onToggleRef={toggleWorkspaceRef}
+            onPreviewFile={(file) => void openFilePreview(file)}
             onAskDelete={setPendingDelete}
             busy={busy || Boolean(uploading)}
           />}
       </div>
     </Drawer>
+
+    {filePreview && <div className={styles.lightboxBackdrop} role="dialog" aria-modal="true" aria-label={`预览 ${filePreview.file.name}`}
+      onClick={() => setFilePreview(null)}>
+      <div className={`${styles.lightboxPanel} ${styles.filePreviewPanel}`} onClick={(event) => event.stopPropagation()}>
+        <header className={styles.lightboxHead}>
+          <strong title={filePreview.file.path}>{filePreview.file.name}</strong>
+          <button type="button" aria-label="关闭文件预览" onClick={() => setFilePreview(null)}><X size={18} /></button>
+        </header>
+        <div className={styles.filePreviewBody}>
+          {filePreview.loading ? (
+            <p className={styles.muted}><Loader2 size={14} className={styles.spin} /> 正在读取文件内容…</p>
+          ) : filePreview.error ? (
+            <p className={styles.muted}>{filePreview.error}</p>
+          ) : filePreview.mode === "image" ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={pi.fileUrl(draftId, filePreview.file.path)} alt={filePreview.file.name} className={styles.filePreviewImg} />
+          ) : filePreview.mode === "video" ? (
+            <video src={pi.fileUrl(draftId, filePreview.file.path)} aria-label={filePreview.file.name} controls playsInline preload="metadata" className={styles.filePreviewImg} />
+          ) : filePreview.mode === "markdown" ? (
+            <div className={styles.filePreviewMarkdown}>
+              <Markdown text={filePreview.text ?? ""} />
+            </div>
+          ) : filePreview.mode === "text" ? (
+            <pre className={styles.filePreviewPre}>{filePreview.text ?? ""}</pre>
+          ) : (
+            <div className={styles.filePreviewFallback}>
+              <p className={styles.muted}>当前文件格式（{filePreview.file.mime}）暂不支持直接预览。</p>
+              <a className={shell.tonal} href={pi.fileUrl(draftId, filePreview.file.path)} target="_blank" rel="noreferrer">在新标签页打开</a>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>}
 
     {previewItem && <div className={styles.lightboxBackdrop} role="dialog" aria-modal="true" aria-label={previewItem.label}
       onClick={() => setPreviewItem(null)}>
@@ -1901,14 +2129,14 @@ export function PiPanel({
 }
 
 function WorkspaceTree({
-  nodes, draftId, expanded, onToggle, workspaceRefs, onToggleRef, onAskDelete, busy,
+  nodes, expanded, onToggle, workspaceRefs, onToggleRef, onPreviewFile, onAskDelete, busy,
 }: {
   nodes: TreeNode[];
-  draftId: string;
   expanded: Set<string>;
   onToggle: (path: string) => void;
   workspaceRefs: PiWorkspaceRef[];
   onToggleRef: (ref: PiWorkspaceRef) => void;
+  onPreviewFile: (file: PiFile) => void;
   onAskDelete: (target: { path: string; kind: "file" | "dir"; name: string }) => void;
   busy: boolean;
 }) {
@@ -1939,11 +2167,11 @@ function WorkspaceTree({
           {isOpen && node.children.length > 0 && <div className={styles.treeChildren}>
             <WorkspaceTree
               nodes={node.children}
-              draftId={draftId}
               expanded={expanded}
               onToggle={onToggle}
               workspaceRefs={workspaceRefs}
               onToggleRef={onToggleRef}
+              onPreviewFile={onPreviewFile}
               onAskDelete={onAskDelete}
               busy={busy}
             />
@@ -1959,7 +2187,7 @@ function WorkspaceTree({
             <span className={styles.treeMeta}>{formatBytes(node.file.size)}{node.file.reference ? ` · v${node.file.reference.version}` : ""}</span>
           </div>
           <div className={styles.rowActions}>
-            <a href={pi.fileUrl(draftId, node.path)} target="_blank" rel="noreferrer">预览</a>
+            <button type="button" onClick={() => onPreviewFile(node.file)}>预览</button>
             <button type="button" data-active={isRef} onClick={() => onToggleRef({ path: node.path, kind: "file", name: node.name })}>
               {isRef ? "已引用" : "引用"}
             </button>

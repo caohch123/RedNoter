@@ -20,6 +20,8 @@ export const piTurnContextSchema = z.object({
     title: z.string(), body: z.string(), tags: z.array(z.string()), revision: z.number().int().nonnegative(),
     facts: z.string(), audience: z.string(), mode: z.enum(["original", "rewrite"]), topic: z.string(),
     referenceTitle: z.string().nullable(),
+    hasCover: z.boolean().optional(),
+    imageCount: z.number().int().nonnegative().optional(),
   }),
   requirements: requirementsSchema.optional(),
   requestId: z.uuid().optional(),
@@ -46,9 +48,10 @@ export function readTurnRecord(value: string) {
 }
 
 export function noteForTurn(data: DraftData, revision: number): PiTurnContext["note"] {
-  const { title, body, tags, settings } = data;
+  const { title, body, tags, settings, coverId, imageIds } = data;
   return { title, body, tags, revision, facts: settings.facts, audience: settings.audience,
-    mode: settings.mode, topic: settings.topic, referenceTitle: settings.referenceTitle || null };
+    mode: settings.mode, topic: settings.topic, referenceTitle: settings.referenceTitle || null,
+    hasCover: Boolean(coverId), imageCount: imageIds.length };
 }
 
 const analysisSettings = settingsSchema.pick({ reference: true, source: true, referenceId: true, referenceTitle: true, referenceTags: true });

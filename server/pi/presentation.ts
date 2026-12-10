@@ -6,8 +6,11 @@ const batchInfo = z.object({
     mediaId: z.uuid(),
     runId: z.uuid(),
     label: z.string(),
+    mediaType: z.enum(["image", "video"]).optional(),
     status: z.enum(["queued", "succeeded", "failed"]),
-    ratio: z.enum(["3:4", "1:1", "16:9"]).optional(),
+    ratio: z.enum(["3:4", "9:16", "1:1", "16:9"]).optional(),
+    duration: z.union([z.literal(5), z.literal(10)]).optional(),
+    mode: z.enum(["textToVideo", "imageToVideo"]).optional(),
   })).max(9),
 });
 
@@ -19,7 +22,7 @@ function asRecord(value: unknown): Record<string, unknown> | null {
 }
 
 export function mediaArtifact(toolCallId: string, name: string, result: unknown): PiArtifact | null {
-  if (name !== "star_stage_note" && name !== "star_render_cards" && name !== "star_generate_images") return null;
+  if (name !== "star_stage_note" && name !== "star_render_cards" && name !== "star_generate_images" && name !== "star_generate_video") return null;
   const content = asRecord(result)?.content;
   if (!Array.isArray(content)) return null;
   const text = content.map((part) => asRecord(part)?.text ?? "").join("");

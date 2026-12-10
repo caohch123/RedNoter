@@ -8,7 +8,7 @@ import styles from "./workspace.module.css";
 export function DraftChooser({ open, toggle, items, current, busy, loading, error, cursor, select, more, search, pin, remove, restore }: {
   open: boolean; toggle: (open: boolean) => void; items: Summary[]; current?: string;
   busy: boolean; loading: boolean; error: string; cursor: string | null; select: (id: string) => void;
-  more: (query: string) => void; search: (query: string, options?: { silent?: boolean }) => void; pin: (item: Summary) => void; remove: (item: Summary) => void;
+  more: (query: string) => void; search: (query: string, after?: string, options?: { silent?: boolean }) => void; pin: (item: Summary) => void; remove: (item: Summary) => void;
   restore?: () => void;
 }) {
   const [query, setQuery] = useState("");
@@ -26,10 +26,10 @@ export function DraftChooser({ open, toggle, items, current, busy, loading, erro
     const justOpened = !prevOpen.current;
     prevOpen.current = true;
     if (justOpened) {
-      search(query, { silent: true });
+      search(query, undefined, { silent: true });
       return;
     }
-    const timer = window.setTimeout(() => search(query, { silent: true }), 180);
+    const timer = window.setTimeout(() => search(query, undefined, { silent: true }), 180);
     return () => window.clearTimeout(timer);
   }, [open, query, search]);
   useEffect(() => {
@@ -69,7 +69,7 @@ export function DraftChooser({ open, toggle, items, current, busy, loading, erro
         <button type="button" className={styles.draftEntry} disabled={busy} aria-current={current === item.id}
           title={item.name} onClick={() => select(item.id)}>
           <span>{item.name}</span>
-          <time dateTime={item.savedAt}>{new Date(item.savedAt).toLocaleString("zh-CN")}</time>
+          <time dateTime={item.updatedAt}>{new Date(item.updatedAt).toLocaleString("zh-CN")}</time>
         </button>
         <button type="button" className={styles.draftRowAction} disabled={busy} aria-pressed={Boolean(item.pinnedAt)}
           title={item.pinnedAt ? "取消置顶" : "置顶"} aria-label={`${item.pinnedAt ? "取消置顶" : "置顶"} ${item.name}`}
@@ -128,8 +128,8 @@ export function ConflictDialog({ open, busy, error, dismiss, resolve }: {
     {error && <p role="alert">{error}</p>}
     <div className={styles.dialogActions}>
       <button type="button" className={styles.quiet} disabled={busy} onClick={dismiss}>稍后处理</button>
-      <button type="button" disabled={busy} onClick={() => resolve(false)}>载入最新稿</button>
-      <button type="button" disabled={busy} onClick={() => resolve(true)}>用当前内容覆盖</button>
+      <button type="button" className={styles.tonal} disabled={busy} onClick={() => resolve(false)}>载入最新稿</button>
+      <button type="button" className={styles.primary} disabled={busy} onClick={() => resolve(true)}>用当前内容覆盖</button>
     </div>
   </dialog>;
 }

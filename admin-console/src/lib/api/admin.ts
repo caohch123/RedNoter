@@ -1,10 +1,25 @@
 import { request } from "./client";
-import type { AdminUser } from "./types";
+import type { AdminUser, UserRole, UserStatus } from "./types";
 
-/**
- * 注册用户列表：对应原项目（web）的 GET /api/admin/users。
- * admin 下的 route 只做转发，前端拿到的就是原接口的响应体。
- */
+/** 工作台统一账号管理。写操作完成后由调用方刷新列表。 */
 export const adminApi = {
   users: async () => (await request<{ users: AdminUser[] }>("/admin/users")).users,
+
+  createUser: async (body: {
+    username: string;
+    password: string;
+    role?: UserRole;
+    displayName?: string;
+  }) => (await request<{ user: AdminUser }>("/admin/users", { method: "POST", body })).user,
+
+  updateUser: async (body: {
+    id: string;
+    status?: UserStatus;
+    role?: UserRole;
+    displayName?: string | null;
+    password?: string;
+  }) => (await request<{ user: AdminUser }>("/admin/users", { method: "PATCH", body })).user,
+
+  deleteUser: (id: string) =>
+    request<void>(`/admin/users?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
 };

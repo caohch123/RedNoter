@@ -5,9 +5,10 @@ import { LogOut, Settings } from "lucide-react";
 import { authApi } from "@/lib/api/auth";
 import { useCurrentUser } from "./CurrentUser";
 import { useUserPreferences } from "./UserPreferencesContext";
+import styles from "@/app/(workspace)/workspace/layout.module.css";
 
-/** 右上角的当前用户设置入口与退出登录 */
-export function UserMenu() {
+/** 侧边栏底部的当前用户设置入口与退出登录 */
+export function UserMenu({ collapsed = false }: { collapsed?: boolean }) {
   const user = useCurrentUser();
   const { openSettings } = useUserPreferences();
   const router = useRouter();
@@ -18,36 +19,43 @@ export function UserMenu() {
   }
 
   return (
-    <div className="flex items-center gap-3">
+    <div className={styles.userFooter} data-collapsed={collapsed ? "true" : undefined}>
       {user ? (
         <button
           type="button"
           data-user-settings-trigger=""
-          title="打开工作区设置"
+          title={collapsed ? `${user.username} · 工作区设置` : "打开工作区设置"}
           aria-label="打开工作区设置"
           onClick={() => openSettings()}
-          className="group flex items-center gap-2 rounded-full py-1 pl-1 pr-2.5 text-sm text-slate-700 transition hover:bg-slate-100"
+          className={styles.userBtn}
         >
-          <span
-            data-user-avatar=""
-            className="grid h-8 w-8 place-items-center rounded-full bg-brand-50 text-xs font-bold text-brand-600"
-          >
+          <span data-user-avatar="" className={styles.userAvatar}>
             {user.username.slice(0, 1).toUpperCase()}
           </span>
-          <span className="hidden max-w-[10rem] truncate sm:inline">{user.username}</span>
-          <Settings size={13} className="opacity-60 transition group-hover:opacity-100" aria-hidden="true" />
+          {!collapsed && (
+            <>
+              <span className={styles.userMeta}>
+                <strong title={user.username}>{user.username}</strong>
+                <small>创作设置</small>
+              </span>
+              <Settings size={14} className={styles.userGear} aria-hidden="true" />
+            </>
+          )}
         </button>
       ) : (
-        <span aria-hidden="true" className="h-8 w-24 animate-pulse rounded-full bg-slate-100" />
+        <span aria-hidden="true" className={styles.userSkeleton} />
       )}
-      <button
-        className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 px-3 py-1.5 text-xs font-medium text-slate-600 transition hover:border-slate-300 hover:bg-slate-50 hover:text-slate-900"
-        onClick={logout}
-        type="button"
-      >
-        <LogOut size={14} />
-        退出登录
-      </button>
+      {!collapsed && (
+        <button
+          type="button"
+          className={styles.logoutBtn}
+          title="退出登录"
+          aria-label="退出登录"
+          onClick={logout}
+        >
+          <LogOut size={14} aria-hidden="true" />
+        </button>
+      )}
     </div>
   );
 }

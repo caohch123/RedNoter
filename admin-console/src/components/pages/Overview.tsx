@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import Link from "next/link";
 import { LayoutGrid, ShieldCheck, Sparkles, Users } from "lucide-react";
 import { adminApi } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
@@ -29,16 +30,11 @@ type Overview = {
 const text = (failure: unknown) =>
   failure instanceof ApiError ? failure.message : "请求失败，请稍后再试";
 
-/**
- * 概览只统计两个真实来源：
- * 注册用户来自原项目 GET /api/admin/users，模型配置来自创建服务 GET /v1/creation/admin/models。
- * 计费、日志、访客没有对应接口，这里不做任何估算。
- */
 export function Overview() {
-  const { requireLogin } = useConsole();
+  const { requireLogin, creationAdmin } = useConsole();
 
   const load = useCallback(async (): Promise<Overview> => {
-    const [users, models] = await Promise.allSettled([adminApi.users(), modelsApi.list()]);
+    const [users, models] = await Promise.allSettled([adminApi.users(), creationAdmin ? modelsApi.list() : Promise.resolve(null)]);
     if (users.status === "rejected" && users.reason instanceof ApiError && users.reason.status === 401) throw users.reason;
     return {
       users: users.status === "fulfilled" ? users.value : null,
@@ -46,7 +42,7 @@ export function Overview() {
       usersError: users.status === "rejected" ? text(users.reason) : "",
       modelsError: models.status === "rejected" ? text(models.reason) : "",
     };
-  }, []);
+  }, [creationAdmin]);
 
   const { data, error, loading, reload } = useAsyncData(load, requireLogin);
 
@@ -55,8 +51,8 @@ export function Overview() {
   const pending = data?.models ? CAPABILITIES.length - configured! : null;
 
   const stats = [
-    { label: "注册用户", value: data?.users?.length, note: "GET /api/admin/users", icon: Users },
-    { label: "已配置模型", value: configured, note: "GET /v1/creation/admin/models", icon: LayoutGrid },
+    { label: "注册账号", value: data?.users?.length, note: "官网与工作台", icon: Users },
+    { label: "已配置模型", value: configured, note: "AI 创作", icon: LayoutGrid },
     { label: "工具已验证", value: verified, note: "text / vision 工具往返", icon: ShieldCheck },
     { label: "待配置能力", value: pending, note: "五种能力中还没配置的", icon: Sparkles },
   ];
@@ -70,7 +66,7 @@ export function Overview() {
             刷新
           </button>
         }
-        description="注册用户和模型配置都直接读原项目的真实接口；计费、日志、访客后端还没有接口，页面上不做任何估算。"
+        description="查看运营账号和创作模型的配置状态。"
         title="概览仪表盘"
       />
 
@@ -147,9 +143,11 @@ export function Overview() {
         )}
       </Panel>
 
-      <p className="text-xs leading-6 text-ink-400">
-        说明：旧后台的计费流水、系统日志、访客统计没有对应的后端接口，这三页现在只显示空状态，不再读写本地文件。
-      </p>
+      <nav aria-label="运营数据" className="flex flex-wrap gap-4 text-sm text-ink-600">
+        <Link className="underline underline-offset-4" href="/admin/visitors">官网访客</Link>
+        <Link className="underline underline-offset-4" href="/admin/billing">用量与积分</Link>
+        <Link className="underline underline-offset-4" href="/admin/logs">操作审计</Link>
+      </nav>
     </div>
   );
 }

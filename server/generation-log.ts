@@ -33,12 +33,18 @@ type GenerationEvent =
   | "generation.media-plan"
   | "generation.api-error";
 
-const context = new AsyncLocalStorage<Trace>();
+type UsageTotals = { inputTokens?: number; outputTokens?: number };
+const context = new AsyncLocalStorage<Trace & { totals: UsageTotals }>();
 const token = (value?: string | null) => value && /^[a-z0-9_.-]{1,100}$/i.test(value) ? value : undefined;
 const count = (value?: number) => value !== undefined && Number.isSafeInteger(value) && value >= 0 ? value : undefined;
 
 export function withGenerationLog<T>(trace: Trace, task: () => T): T {
-  return context.run({ ...context.getStore(), ...trace }, task);
+  const parent = context.getStore();
+  return context.run({ ...parent, ...trace, totals: parent?.totals ?? {} }, task);
+}
+
+export function generationUsage(): UsageTotals {
+  return { ...context.getStore()?.totals };
 }
 
 export function logGeneration(event: GenerationEvent, fields: LogFields = {}) {
@@ -63,5 +69,12 @@ export function logGeneration(event: GenerationEvent, fields: LogFields = {}) {
 
 export function recordModelUsage(usage: ModelUsage | undefined, providerStatus?: string, stage: ModelPhase = "generate",
   providerHttpStatus?: number, elapsedMs?: number) {
+  const totals = context.getStore()?.totals;
+  if (totals && usage && stage !== "connection-test") {
+    const input = count(usage.input);
+    const output = count(usage.output);
+    if (input !== undefined) totals.inputTokens = (totals.inputTokens ?? 0) + input;
+    if (output !== undefined) totals.outputTokens = (totals.outputTokens ?? 0) + output;
+  }
   logGeneration("generation.model", { stage, usage, providerStatus, providerHttpStatus, elapsedMs });
 }

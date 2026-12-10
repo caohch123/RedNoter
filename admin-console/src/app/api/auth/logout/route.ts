@@ -1,6 +1,3 @@
-import { forward } from "@/lib/upstream";
+import { service } from "@/lib/creation-service";
 
-/** POST /api/auth/logout */
-export function POST(request: Request) {
-  return forward(request, "/api/auth/logout");
-}
+export const POST = (request: Request) => service(request, "/v1/auth/logout");

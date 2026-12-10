@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent } from "react";
-import { FadeImage as Image } from "@/components/ui/FadeImage";
+import { FadeImage as Image } from "@/components/marketing/ui/FadeImage";
 import type { ProductShot } from "@/lib/site/types";
 
 /**

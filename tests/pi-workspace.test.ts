@@ -40,6 +40,24 @@ test("摘星资料按版本写入只读副本，并保留旧版本", async () =>
   assert.throws(() => ws.resolveInside(draftId, "../escape"), /不在草稿工作区/);
 });
 
+test("上传的图片和视频保持可引用路径、原始字节及预览 MIME", async () => {
+  const draftId = "abababab-abab-4bab-8bab-abababababab";
+  const files = [
+    { path: "剪贴板.png", mime: "image/png", body: Buffer.from("image bytes") },
+    { path: "片段.mp4", mime: "video/mp4", body: Buffer.from("mp4 bytes") },
+    { path: "片段.webm", mime: "video/webm", body: Buffer.from("webm bytes") },
+    { path: "片段.mov", mime: "video/quicktime", body: Buffer.from("mov bytes") },
+  ];
+  const result = await ws.writeWorkspaceFiles(draftId, files);
+  assert.deepEqual(result.skipped, []);
+  for (const { path, mime, body } of files) {
+    assert.ok(result.saved.some((file) => file.path === path && file.mime === mime));
+    const preview = await ws.readWorkspaceFile(draftId, path);
+    assert.equal(preview.mime, mime);
+    assert.deepEqual(preview.body, body);
+  }
+});
+
 test("嵌套文件夹上传、空目录保留与目录容量统计", async () => {
   const draftId = "22222222-2222-4222-8222-222222222222";
   await ws.ensureWorkspace(draftId);

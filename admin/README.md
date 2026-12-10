@@ -16,7 +16,7 @@ cp .env.example .env.local   # 然后填上 ADMIN_PASSWORD
 npm run dev                  # http://localhost:3003
 ```
 
-也可以在仓库根目录运行 `npm run dev:admin`；根目录的 `npm run dev` 会把后台作为可选服务一起启动。生产环境用 `npm run build` 加 `npm run start`，端口同样是 3003。
+也可以在仓库根目录运行 `npm run dev:site-admin`。根目录的 `npm run dev` 会一起启动官网后台。生产环境用 `npm run build` 加 `npm run start`，端口同样是 3003。
 
 ## 管理员账号
 

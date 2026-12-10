@@ -358,6 +358,9 @@ export async function fetchWebpage(rawUrl: string, options?: { maxChars?: number
   let current = await assertPublicWebUrl(rawUrl);
 
   for (let hop = 0; hop <= MAX_REDIRECTS; hop++) {
+    if (/(^|\.)(xiaohongshu\.com|xhslink\.com|xhslink\.cn)$/i.test(current.hostname)) {
+      throw new Error("小红书笔记请通过浏览器扩展收录。");
+    }
     const res = await fetch(current.toString(), {
       method: "GET",
       redirect: "manual",

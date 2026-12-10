@@ -1,10 +1,10 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FadeImage as Image } from "@/components/ui/FadeImage";
+import { FadeImage as Image } from "@/components/marketing/ui/FadeImage";
 import Link from "next/link";
 import { ArrowRight, Bookmark, ChevronDown, Heart, MessageCircle, RotateCcw } from "lucide-react";
-import { StarMark } from "@/components/ui/Logo";
+import { StarMark } from "@/components/marketing/ui/Logo";
 import {
   DEMO_CATEGORIES,
   DEMO_NOTES,
@@ -13,7 +13,7 @@ import {
   type DemoCategory,
   type ToneId,
 } from "@/lib/marketing/demo-notes";
-import { PhoneFrame } from "@/components/ui/PhoneFrame";
+import { PhoneFrame } from "@/components/marketing/ui/PhoneFrame";
 import { StackedPanel } from "./StackedPanel";
 
 type Mode = "original" | "rewrite";

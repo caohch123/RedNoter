@@ -2,8 +2,8 @@
 
 import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
-import { Logo } from "@/components/ui/Logo";
-import { btnPrimary } from "@/components/ui/styles";
+import { Logo } from "@/components/marketing/ui/Logo";
+import { btnPrimary } from "@/components/marketing/ui/styles";
 
 const NAV = [
   { href: "#features", label: "产品能力" },

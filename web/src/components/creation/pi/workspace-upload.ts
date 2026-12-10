@@ -39,8 +39,24 @@ export const ALLOWED_UPLOAD_EXTENSIONS = new Set([
   ".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".py", ".rb", ".go", ".rs",
   ".java", ".kt", ".c", ".cpp", ".h", ".hpp", ".cs", ".php", ".swift",
   ".sql", ".sh", ".bash", ".zsh", ".ps1", ".bat", ".graphql", ".prisma", ".vue", ".svelte",
-  ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico",
+  ".png", ".jpg", ".jpeg", ".webp", ".gif", ".svg", ".bmp", ".ico", ".avif",
+  ".mp4", ".webm", ".mov",
 ]);
+
+const CLIPBOARD_MEDIA_EXTENSIONS: Record<string, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
+  "image/avif": ".avif",
+  "image/bmp": ".bmp",
+  "image/svg+xml": ".svg",
+  "video/mp4": ".mp4",
+  "video/webm": ".webm",
+  "video/quicktime": ".mov",
+};
+
+const CLIPBOARD_MEDIA_SUFFIXES = new Set([...Object.values(CLIPBOARD_MEDIA_EXTENSIONS), ".jpeg", ".ico"]);
 
 export const ALLOWED_EXTENSIONLESS_FILES = new Set([
   "readme", "license", "makefile", "dockerfile", "changelog", "notes",
@@ -140,6 +156,25 @@ export function collectFromFileList(list: FileList): CollectedUpload {
     const raw = file.webkitRelativePath || file.name;
     const path = cleanRelPath(raw);
     if (path) files.push({ path, file });
+  }
+  return { files, emptyDirs: [], preSkipped: [] };
+}
+
+export function collectPastedMedia(clipboard: DataTransfer): CollectedUpload {
+  const candidates = clipboard.files.length
+    ? Array.from(clipboard.files)
+    : Array.from(clipboard.items).flatMap((item) => {
+      const file = item.kind === "file" ? item.getAsFile() : null;
+      return file ? [file] : [];
+    });
+  const files: CollectedFile[] = [];
+  for (const file of candidates) {
+    const ext = extOf(file.name);
+    if (!/^(image|video)\//.test(file.type) && !CLIPBOARD_MEDIA_SUFFIXES.has(ext)) continue;
+    const mimeExt = CLIPBOARD_MEDIA_EXTENSIONS[file.type];
+    const name = file.name.trim();
+    const path = !ext && mimeExt ? `${name || "clipboard"}${mimeExt}` : name || "clipboard";
+    files.push({ path: cleanRelPath(path), file });
   }
   return { files, emptyDirs: [], preSkipped: [] };
 }

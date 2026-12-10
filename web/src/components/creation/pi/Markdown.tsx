@@ -1,17 +1,20 @@
 "use client";
 
-import { Fragment, type ReactNode } from "react";
+import { Fragment, memo, type ReactNode } from "react";
 import styles from "./pi.module.css";
 
 /**
- * 只覆盖模型实际会用的那一小撮写法：标题、列表、引用、围栏代码、粗斜体、行内代码、链接。
+ * 只覆盖模型实际会用的那一小撮写法：标题、列表、表格、引用、围栏代码、粗斜体、行内代码、链接。
  * 全部走 React 元素，不拼 HTML 字符串，模型输出里的尖括号不会被当成标签。
  */
+type Alignment = "left" | "center" | "right" | undefined;
+
 type Block =
   | { type: "code"; lang: string; lines: string[] }
   | { type: "heading"; level: number; text: string }
   | { type: "list"; ordered: boolean; start: number; items: string[] }
   | { type: "quote"; lines: string[] }
+  | { type: "table"; headers: string[]; alignment: Alignment[]; rows: string[][] }
   | { type: "rule" }
   | { type: "paragraph"; lines: string[] };
 
@@ -21,6 +24,21 @@ const RULE = /^\s*(?:-{3,}|\*{3,}|_{3,})\s*$/u;
 const QUOTE = /^\s*>\s?(.*)$/u;
 const BULLET = /^\s*[-*+]\s+(.*)$/u;
 const ORDERED = /^\s*(\d{1,3})[.)]\s+(.*)$/u;
+
+const TABLE_SEPARATOR = /^:?-{3,}:?$/u;
+
+function tableCells(line: string): string[] {
+  const parts = line.trim().split(/(?<!\\)\|/u);
+  if (parts.length < 2) return [];
+  if (parts[0] === "") parts.shift();
+  if (parts.at(-1) === "") parts.pop();
+  return parts.map((part) => part.trim().replace(/\\\|/gu, "|"));
+}
+
+function tableAlignment(separator: string): Alignment {
+  if (separator.endsWith(":")) return separator.startsWith(":") ? "center" : "right";
+  return separator.startsWith(":") ? "left" : undefined;
+}
 
 function parse(source: string): Block[] {
   const blocks: Block[] = [];
@@ -82,6 +100,21 @@ function parse(source: string): Block[] {
       blocks.push({ type: "list", ordered: isOrdered, start, items });
       continue;
     }
+    const headers = tableCells(line);
+    const separators = headers.length ? tableCells(lines[index + 1] ?? "") : [];
+    if (headers.length && headers.length === separators.length && separators.every((part) => TABLE_SEPARATOR.test(part))) {
+      flush();
+      const rows: string[][] = [];
+      index += 1;
+      while (index + 1 < lines.length) {
+        const cells = tableCells(lines[index + 1]);
+        if (!cells.length) break;
+        rows.push(headers.map((_, column) => cells[column] ?? ""));
+        index += 1;
+      }
+      blocks.push({ type: "table", headers, alignment: separators.map(tableAlignment), rows });
+      continue;
+    }
     paragraph.push(line);
   }
   flush();
@@ -117,7 +150,7 @@ function lines(text: string[]): ReactNode {
   ));
 }
 
-export function Markdown({ text }: { text: string }) {
+export const Markdown = memo(function Markdown({ text }: { text: string }) {
   const blocks = parse(text);
   return <div className={styles.md}>
     {blocks.map((block, index) => {
@@ -136,7 +169,21 @@ export function Markdown({ text }: { text: string }) {
           {block.items.map((item, position) => <li key={position}>{inline(item)}</li>)}
         </Tag>;
       }
+      if (block.type === "table") {
+        return <div key={index} className={styles.mdTable}>
+          <table>
+            <thead><tr>{block.headers.map((cell, column) => (
+              <th key={column} scope="col" style={{ textAlign: block.alignment[column] }}>{inline(cell)}</th>
+            ))}</tr></thead>
+            <tbody>{block.rows.map((row, position) => (
+              <tr key={position}>{row.map((cell, column) => (
+                <td key={column} style={{ textAlign: block.alignment[column] }}>{inline(cell)}</td>
+              ))}</tr>
+            ))}</tbody>
+          </table>
+        </div>;
+      }
       return <p key={index}>{lines(block.lines)}</p>;
     })}
   </div>;
-}
+});

@@ -1,0 +1,28 @@
+{
+  "manifest_version": 3,
+  "name": "摘星 · 小红书采集",
+  "version": "2.1.0",
+  "minimum_chrome_version": "114",
+  "description": "一键采集当前小红书笔记并存入摘星话题追踪。",
+  "permissions": ["sidePanel", "tabs"],
+  "host_permissions": [
+    "https://www.xiaohongshu.com/*",
+    "*://localhost/*",
+    "*://127.0.0.1/*",
+    "*://[::1]/*"
+  ],
+  "optional_host_permissions": [
+    "https://*/*"
+  ],
+  "background": { "service_worker": "background.js" },
+  "side_panel": { "default_path": "popup.html" },
+  "action": {
+    "default_title": "摘星 · 小红书采集",
+    "default_icon": "icon.png"
+  },
+  "icons": { "128": "icon.png" },
+  "content_scripts": [{
+    "matches": ["https://www.xiaohongshu.com/*"],
+    "js": ["note-media.js", "detail-images.js", "content.js"]
+  }]
+}

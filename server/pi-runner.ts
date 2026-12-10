@@ -1,6 +1,6 @@
 import "dotenv/config";
+import { planStepsSchema } from "./pi/ui.js";
 import { timingSafeEqual } from "node:crypto";
-import { resolve } from "node:path";
 import Fastify from "fastify";
 import { z } from "zod";
 import { env } from "./config.js";
@@ -8,10 +8,8 @@ import { sseFrame } from "./pi/events.js";
 import { closeSession, ensureSession, entryOf, sweep, touch } from "./pi/registry.js";
 import { PiSessionBusy } from "./pi/session.js";
 import { piTurnContextSchema } from "./pi/turn.js";
-import { closeTerminal, findTerminal, openTerminal, resizeTerminal, sseTerminalFrame, terminalOfDraft, writeTerminal } from "./pi/terminal.js";
 import {
   deleteWorkspacePath,
-  draftPaths,
   importReferences,
   listWorkspaceDetail,
   MAX_PREVIEW_BYTES,
@@ -27,10 +25,6 @@ function runnerError(statusCode: number, code: string, message: string) {
 }
 
 function assertWorkspaceWritable(draftId: string) {
-  const terminal = terminalOfDraft(draftId);
-  if (terminal && !terminal.exited) {
-    throw runnerError(409, "SESSION_HANDOFF", "会话正在网页终端中运行，请先关闭终端再修改工作区");
-  }
   if (entryOf(draftId)?.session.snapshot().busy) {
     throw runnerError(409, "SESSION_BUSY", "Pi 正在执行，请等待完成或先停止后再修改工作区");
   }
@@ -146,10 +140,12 @@ app.post("/drafts/:draftId/prompt", async (request, reply) => {
   const already = entry.log.lastSeq;
   try {
     const result = await entry.session.prompt(body);
-    return { ...result, requestId: body.requestId, acceptedAtSeq: already };
+    const outcome = entry.log.request(body.requestId)?.data;
+    const terminalOutcome = outcome && ["succeeded", "failed", "cancelled"].includes(String(outcome.status)) ? outcome : undefined;
+    return { ...result, requestId: body.requestId, acceptedAtSeq: already, outcome: terminalOutcome };
   } catch (error) {
     if (error instanceof PiSessionBusy) {
-      return reply.code(409).send({ code: error.kind === "handoff" ? "SESSION_HANDOFF" : "SESSION_BUSY", message: error.message });
+      return reply.code(409).send({ code: "SESSION_BUSY", message: error.message });
     }
     throw error;
   }
@@ -181,6 +177,7 @@ app.post("/drafts/:draftId/answer", async (request) => {
     confirmed: z.boolean().optional(),
     cancelled: z.boolean().optional(),
     useRecommended: z.boolean().optional(),
+    planSteps: planStepsSchema.optional(),
     answers: z.record(z.string(), z.union([z.string().max(1000), z.array(z.string().max(200)).max(10)])).optional(),
   }).parse(request.body);
   const entry = entryOf(draftId, body.ownerId);
@@ -190,6 +187,7 @@ app.post("/drafts/:draftId/answer", async (request) => {
     confirmed: body.confirmed,
     cancelled: body.cancelled,
     useRecommended: body.useRecommended,
+    planSteps: body.planSteps,
     answers: body.answers,
   });
   return { ok: true };
@@ -225,13 +223,6 @@ app.post("/drafts/:draftId/compact", async (request) => {
   return entry.session.compact(body.instructions);
 });
 
-app.get("/drafts/:draftId/tree", async (request) => {
-  const draftId = draftIdOf(request);
-  const { ownerId } = refSchema.parse(request.query);
-  const entry = await openSession(draftId, ownerId);
-  return entry.session.tree();
-});
-
 app.post("/drafts/:draftId/sessions/new", async (request) => {
   const draftId = draftIdOf(request);
   const body = refSchema.extend({ name: z.string().max(120).optional() }).parse(request.body);
@@ -242,10 +233,10 @@ app.post("/drafts/:draftId/sessions/new", async (request) => {
 
 app.post("/drafts/:draftId/sessions/switch", async (request) => {
   const draftId = draftIdOf(request);
-  const body = refSchema.extend({ file: z.string().min(1).max(4000), sessionId: z.string().min(1).max(200) }).parse(request.body);
+  const body = refSchema.extend({ file: z.string().min(1).max(4000).nullish(), sessionId: z.string().min(1).max(200) }).parse(request.body);
   const entry = entryOf(draftId, body.ownerId);
   if (!entry) throw new Error("会话尚未打开");
-  return { state: await entry.session.switchSession(body.file, body.sessionId) };
+  return { state: await entry.session.switchSession(body.file ?? null, body.sessionId) };
 });
 
 app.post("/drafts/:draftId/sessions/fork", async (request) => {
@@ -339,43 +330,6 @@ app.post("/drafts/:draftId/resolve-paths", async (request) => {
   }
 });
 
-app.get("/drafts/:draftId/palette", async (request) => {
-  const draftId = draftIdOf(request);
-  const { ownerId } = refSchema.parse(request.query);
-  const entry = await openSession(draftId, ownerId);
-  return entry.session.palette();
-});
-
-app.post("/drafts/:draftId/reload", async (request) => {
-  const draftId = draftIdOf(request);
-  const { ownerId } = refSchema.parse(request.body);
-  const entry = entryOf(draftId, ownerId);
-  if (!entry) throw new Error("会话尚未打开");
-  return entry.session.reload();
-});
-
-app.get("/drafts/:draftId/export", async (request) => {
-  const draftId = draftIdOf(request);
-  const query = refSchema.extend({
-    format: z.enum(["jsonl", "html"]).default("jsonl"),
-    title: z.string().max(120).optional(),
-  }).parse(request.query);
-  const entry = await openSession(draftId, query.ownerId);
-  return entry.session.exportSession(query.format, { title: query.title ?? "Pi 会话" });
-});
-
-app.post("/drafts/:draftId/import", async (request) => {
-  const draftId = draftIdOf(request);
-  const body = refSchema.extend({ content: z.string().min(2).max(24 * 1024 * 1024) }).parse(request.body);
-  const entry = await openSession(draftId, body.ownerId);
-  try {
-    return { state: await entry.session.importSession(body.content) };
-  } catch (error) {
-    if (error instanceof PiSessionBusy) throw error;
-    throw Object.assign(new Error(error instanceof Error ? error.message : "无法导入会话"), { statusCode: 400 });
-  }
-});
-
 app.post("/drafts/:draftId/references", async (request) => {
   const draftId = draftIdOf(request);
   const body = refSchema.extend({
@@ -391,13 +345,21 @@ app.post("/drafts/:draftId/references", async (request) => {
   return { refs: imported };
 });
 
+function previewContentType(mime: string): string {
+  if (mime === "text/markdown") return "text/plain; charset=utf-8";
+  if ((mime.startsWith("text/") || mime === "application/json" || mime === "application/xml" || mime === "application/javascript") && !/charset=/i.test(mime)) {
+    return `${mime}; charset=utf-8`;
+  }
+  return mime;
+}
+
 app.get("/drafts/:draftId/file", async (request, reply) => {
   const draftId = draftIdOf(request);
   const { path } = z.object({ path: z.string().min(1).max(500) }).parse(request.query);
   try {
     const file = await readWorkspaceFile(draftId, path, MAX_PREVIEW_BYTES);
     reply
-      .type(file.mime)
+      .type(previewContentType(file.mime))
       .header("cache-control", "no-store")
       .header("x-content-type-options", "nosniff");
     if (file.mime === "text/html" || file.mime === "image/svg+xml") {
@@ -407,95 +369,6 @@ app.get("/drafts/:draftId/file", async (request, reply) => {
   } catch (error) {
     return reply.code(404).send({ message: error instanceof Error ? error.message : "无法读取文件" });
   }
-});
-
-app.post("/drafts/:draftId/terminal", async (request) => {
-  const draftId = draftIdOf(request);
-  const body = refSchema.extend({ cols: z.number().int().min(20).max(400).optional(), rows: z.number().int().min(5).max(200).optional() }).parse(request.body);
-  const current = terminalOfDraft(draftId);
-  if (current) {
-    if (current.ownerId !== body.ownerId) throw runnerError(404, "TERMINAL_NOT_FOUND", "没有可用的终端会话");
-    return { terminalId: current.id, sessionFile: current.sessionFile };
-  }
-  const entry = await openSession(draftId, body.ownerId);
-  const state = entry.session.snapshot();
-  if (state.busy) {
-    return { needsStop: true, state };
-  }
-  const sessionFile = entry.session.sessionFile;
-  if (!sessionFile) throw new Error("当前会话还没有可接管的记录");
-  const paths = draftPaths(draftId);
-  await entry.session.releaseForTerminal();
-  const terminal = await openTerminal({
-    draftId, ownerId: body.ownerId, cwd: paths.workspace, sessionFile,
-    agentDir: process.env.PI_AGENT_DIR || undefined,
-    cols: body.cols, rows: body.rows,
-    extensions: env.piTerminalExtensions.map((item) => resolve(process.cwd(), item)),
-  });
-  return { terminalId: terminal.id, sessionFile };
-});
-
-function ownedTerminal(id: string, ownerId: string) {
-  const terminal = findTerminal(id);
-  if (!terminal || terminal.ownerId !== ownerId) throw runnerError(404, "TERMINAL_NOT_FOUND", "没有可用的终端会话");
-  return terminal;
-}
-
-app.get("/terminal/:id/events", async (request, reply) => {
-  const { id } = z.object({ id: z.uuid() }).parse(request.params);
-  const { ownerId, after = 0 } = refSchema.extend({ after: z.coerce.number().int().min(0).optional() }).parse(request.query);
-  const terminal = ownedTerminal(id, ownerId);
-  reply.hijack();
-  reply.raw.writeHead(200, {
-    "content-type": "text/event-stream; charset=utf-8",
-    "cache-control": "no-cache, no-transform",
-    connection: "keep-alive",
-    "x-accel-buffering": "no",
-  });
-  for (const frame of terminal.frames.filter((item) => item.seq > after)) reply.raw.write(sseTerminalFrame(frame));
-  const listener = (frame: { seq: number; at: number; data: string }) => reply.raw.write(sseTerminalFrame(frame));
-  terminal.listeners.add(listener);
-  const heartbeat = setInterval(() => reply.raw.write(": ping\n\n"), 15_000);
-  request.raw.on("close", () => {
-    clearInterval(heartbeat);
-    terminal.listeners.delete(listener);
-    reply.raw.end();
-  });
-});
-
-app.post("/terminal/:id/input", async (request) => {
-  const { id } = z.object({ id: z.uuid() }).parse(request.params);
-  const { ownerId, data } = refSchema.extend({ data: z.string().max(20_000) }).parse(request.body);
-  ownedTerminal(id, ownerId);
-  return { ok: writeTerminal(id, data) };
-});
-
-app.post("/terminal/:id/resize", async (request) => {
-  const { id } = z.object({ id: z.uuid() }).parse(request.params);
-  const { ownerId, cols, rows } = refSchema.extend({ cols: z.number().int(), rows: z.number().int() }).parse(request.body);
-  ownedTerminal(id, ownerId);
-  return { ok: resizeTerminal(id, cols, rows) };
-});
-
-app.post("/terminal/:id/close", async (request) => {
-  const { id } = z.object({ id: z.uuid() }).parse(request.params);
-  const { ownerId } = refSchema.parse(request.body);
-  const terminal = ownedTerminal(id, ownerId);
-  const draftId = terminal.draftId;
-  closeTerminal(id);
-  if (draftId) {
-    const entry = entryOf(draftId, ownerId);
-    if (entry) await entry.session.reclaimFromTerminal(terminal.sessionFile);
-  }
-  return { ok: true };
-});
-
-app.post("/drafts/:draftId/terminal/status", async (request) => {
-  const draftId = draftIdOf(request);
-  const { ownerId } = refSchema.parse(request.body);
-  const terminal = terminalOfDraft(draftId);
-  if (terminal && terminal.ownerId !== ownerId) throw runnerError(404, "TERMINAL_NOT_FOUND", "没有可用的终端会话");
-  return { open: Boolean(terminal && !terminal.exited), terminalId: terminal?.id ?? null };
 });
 
 app.delete("/drafts/:draftId", async (request) => {
@@ -511,7 +384,7 @@ app.setErrorHandler((error: { statusCode?: number; code?: string; message: strin
     return reply.code(400).send({ code: "VALIDATION_ERROR", message: error.issues[0]?.message ?? "请求参数不合法" });
   }
   if (error instanceof PiSessionBusy) {
-    return reply.code(409).send({ code: error.kind === "handoff" ? "SESSION_HANDOFF" : "SESSION_BUSY", message: error.message });
+    return reply.code(409).send({ code: "SESSION_BUSY", message: error.message });
   }
   const status = error.statusCode && error.statusCode >= 400 ? error.statusCode : 500;
   reply.code(status).send({ code: error.code ?? "PI_RUNNER_ERROR", message: error.message });

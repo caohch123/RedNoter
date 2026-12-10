@@ -1,11 +1,3 @@
-import { NextResponse } from "next/server";
-import { currentUser, errorResponse } from "@/lib/mock/http";
+import { service } from "@/lib/creation-service";
 
-// MOCK：GET /api/auth/me
-export async function GET() {
-  const user = await currentUser();
-  if (!user) {
-    return errorResponse(401, "UNAUTHORIZED", "登录已失效，请重新登录");
-  }
-  return NextResponse.json({ user });
-}
+export const GET = (request: Request) => service(request, "/v1/auth/me");

@@ -25,10 +25,13 @@ type Form = {
   baseUrl: string;
   modelId: string;
   apiKey: string;
+  credentialFrom: ModelCapability | "";
   contextWindow: string;
 };
 
-const emptyForm: Form = { provider: "bailian", baseUrl: "", modelId: "", apiKey: "", contextWindow: "" };
+const emptyForm: Form = { provider: "bailian", baseUrl: "", modelId: "", apiKey: "", credentialFrom: "", contextWindow: "" };
+const usesContext = (capability: ModelCapability | null) => capability === "text" || capability === "vision";
+const getOrigin = (value: string) => URL.canParse(value) ? new URL(value).origin : undefined;
 
 /**
  * 模型管理：直接读写创作服务的真实接口
@@ -37,9 +40,21 @@ const emptyForm: Form = { provider: "bailian", baseUrl: "", modelId: "", apiKey:
  * 服务端只回显「有没有保存密钥」，密钥本身不会下发。
  */
 export function ModelsManager() {
+  const { creationAdmin } = useConsole();
+  if (!creationAdmin) {
+    return <div className="space-y-5">
+      <PageHeader title="模型管理" />
+      <Panel><p className="p-6 text-sm text-ink-600">请使用运营管理员账号登录以管理模型。</p></Panel>
+    </div>;
+  }
+  return <ModelsEditor />;
+}
+
+function ModelsEditor() {
   const { notify, requireLogin } = useConsole();
   const [editing, setEditing] = useState<ModelCapability | null>(null);
   const [form, setForm] = useState<Form>(emptyForm);
+  const [workspaceId, setWorkspaceId] = useState("");
   const [saving, setSaving] = useState(false);
   const [busy, setBusy] = useState("");
 
@@ -47,35 +62,49 @@ export function ModelsManager() {
   const { data, error, loading, reload } = useAsyncData(load, requireLogin);
 
   const profileOf = (kind: ModelCapability) => data?.profiles.find((profile) => profile.capability === kind);
+  const workspace = workspaceId.trim();
+  const validWorkspace = /^[a-z0-9-]{1,63}$/i.test(workspace);
+  const generatedUrl = editing && form.provider === "bailian" && validWorkspace
+    ? `https://${workspace.toLowerCase()}.cn-beijing.maas.aliyuncs.com/${usesContext(editing) ? "compatible-mode/v1" : "api/v1"}` : "";
+  const baseUrl = form.baseUrl.trim() || generatedUrl;
+  const origin = getOrigin(baseUrl);
+  const credentialSources = (data?.profiles ?? []).filter((profile) =>
+    profile.capability !== editing && profile.hasCredential && origin && getOrigin(profile.baseUrl) === origin);
+  const credentialFrom = credentialSources.some((profile) => profile.capability === form.credentialFrom) ? form.credentialFrom : "";
 
   function openEditor(profile: ModelProfile | undefined, kind: ModelCapability) {
     setForm(
       profile
         ? {
+            ...emptyForm,
             provider: profile.provider,
             baseUrl: profile.baseUrl,
             modelId: profile.modelId,
-            apiKey: "",
             contextWindow: profile.contextWindow === null ? "" : String(profile.contextWindow),
           }
-        : emptyForm,
+        : { ...emptyForm, modelId: data?.presets[kind] ?? "" },
     );
     setEditing(kind);
   }
 
   async function save() {
-    if (!editing) return;
-    const baseUrl = form.baseUrl.trim();
+    if (!editing || saving) return;
     const modelId = form.modelId.trim();
-    if (!baseUrl || !modelId) {
+    if (!origin || !modelId) {
       notify("地址和模型标识都要填", "error");
       return;
     }
     const input: ModelInput = { provider: form.provider, baseUrl, modelId };
     const apiKey = form.apiKey.trim();
     if (apiKey) input.apiKey = apiKey;
-    if ((editing === "text" || editing === "vision") && form.contextWindow.trim()) {
-      input.contextWindow = Number(form.contextWindow);
+    else if (credentialFrom) input.credentialFrom = credentialFrom;
+    if (usesContext(editing)) {
+      const contextWindow = form.contextWindow.trim() ? Number(form.contextWindow) : null;
+      if (contextWindow !== null && (!Number.isInteger(contextWindow) || contextWindow < 2048 || contextWindow > 10_000_000)) {
+        notify("上下文窗口需为 2,048 到 10,000,000 之间的整数", "error");
+        return;
+      }
+      input.contextWindow = contextWindow;
     }
     setSaving(true);
     try {
@@ -241,21 +270,28 @@ export function ModelsManager() {
                 value={form.provider}
               >
                 <option value="bailian">阿里百炼</option>
-                <option value="openai-compatible">OpenAI 兼容</option>
+                {usesContext(editing) && <option value="openai-compatible">OpenAI 兼容</option>}
               </select>
             )}
           </Field>
+          {form.provider === "bailian" && <Field hint="填写后生成当前能力的接入地址。也可直接填写接口地址。" label="北京业务空间 ID">
+            {(id) => <input className={inputClass} id={id} maxLength={63} placeholder="百炼工作空间 ID"
+              aria-invalid={workspace.length > 0 && !validWorkspace} value={workspaceId} onChange={(event) => setWorkspaceId(event.target.value)} />}
+          </Field>}
           <Field hint="必须是 https 的百炼域名，或在部署环境里登记过的来源。" label="接口地址">
             {(id) => (
               <input
                 className={inputClass}
                 id={id}
                 onChange={(event) => setForm({ ...form, baseUrl: event.target.value })}
-                placeholder="https://dashscope.aliyuncs.com/compatible-mode/v1"
+                placeholder={generatedUrl || (usesContext(editing) ? "https://dashscope.aliyuncs.com/compatible-mode/v1" : "https://dashscope.aliyuncs.com/api/v1")}
                 value={form.baseUrl}
               />
             )}
           </Field>
+          {generatedUrl && form.baseUrl.trim() && form.baseUrl.trim() !== generatedUrl && (
+            <button className={btn.outline} type="button" onClick={() => setForm({ ...form, baseUrl: generatedUrl })}>采用生成地址</button>
+          )}
           <Field hint="只允许字母、数字和 . : / - _。" label="模型标识">
             {(id) => (
               <input
@@ -268,12 +304,12 @@ export function ModelsManager() {
             )}
           </Field>
           <Field
-            hint="留空时，同一地址下已保存过密钥就继续沿用；换了地址则必须重新填。"
+            hint="留空时会沿用此能力在同一来源下的密钥，也可选择同一来源的其他能力。"
             label="API 密钥"
           >
             {(id) => (
               <input
-                autoComplete="off"
+                autoComplete="new-password"
                 className={inputClass}
                 id={id}
                 onChange={(event) => setForm({ ...form, apiKey: event.target.value })}
@@ -283,13 +319,23 @@ export function ModelsManager() {
               />
             )}
           </Field>
-          {(editing === "text" || editing === "vision") && (
-            <Field hint="2,048 到 10,000,000 之间；留空按 16,384 估算。" label="上下文窗口">
+          {credentialSources.length > 0 && <Field label="使用同来源已配置的密钥">
+            {(id) => <select className={inputClass} id={id} disabled={Boolean(form.apiKey.trim())} value={credentialFrom}
+              onChange={(event) => setForm({ ...form, credentialFrom: event.target.value as Form["credentialFrom"] })}>
+              <option value="">沿用当前能力的密钥</option>
+              {credentialSources.map((profile) => <option key={profile.id} value={profile.capability}>{LABEL[profile.capability]}</option>)}
+            </select>}
+          </Field>}
+          {usesContext(editing) && (
+            <Field hint="2,048 到 10,000,000 之间。清空并保存可恢复默认值 16,384。" label="上下文窗口">
               {(id) => (
                 <input
                   className={inputClass}
                   id={id}
-                  inputMode="numeric"
+                  type="number"
+                  min={2048}
+                  max={10000000}
+                  step={1}
                   onChange={(event) => setForm({ ...form, contextWindow: event.target.value })}
                   placeholder="16384"
                   value={form.contextWindow}

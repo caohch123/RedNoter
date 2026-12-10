@@ -4,14 +4,14 @@
  * 模型配置来自创作服务（docs/openapi.json 的 /v1/creation/admin/models）。
  */
 
-/** user 是普通用户；admin 可以进入后台 */
+/** 账号角色由后端账号体系返回 */
 export type UserRole = "user" | "admin";
 
 export type User = {
   id: string;
   username: string;
   createdAt: string; // ISO 8601
-  role: UserRole;
+  role?: UserRole;
 };
 
 /** disabled 的账号不能登录，已登录的会话也会失效 */
@@ -19,6 +19,8 @@ export type UserStatus = "active" | "disabled";
 
 /** 用户列表里的一行 */
 export type AdminUser = User & {
+  /** 后台本地用户库里的备注名，可为空 */
+  displayName: string | null;
   status: UserStatus;
   lastLoginAt: string | null; // ISO 8601，从没登录过为 null
 };
@@ -30,6 +32,7 @@ export type Credentials = {
 
 /** POST /auth/login、GET /auth/me 的成功响应 */
 export type AuthResponse = {
+  creationAdmin?: boolean;
   user: User;
 };
 
