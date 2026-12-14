@@ -1,18 +1,20 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Cpu, FileText, Folder, FolderOpen, GitCompareArrows, Image as ImageIcon, Loader2, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Send, SlidersHorizontal, Sparkles, Square, Trash2, Upload, Video, X, Zap, ZoomIn } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { ArrowUp, Bold, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Cpu, Eye, FileText, Folder, FolderOpen, GitCompareArrows, Image as ImageIcon, Italic, List, ListOrdered, Loader2, Maximize2, Minimize2, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Send, SlidersHorizontal, Sparkles, Square, Trash2, Upload, Video, X, Zap, ZoomIn } from "lucide-react";
 import { creation, type ParsedXhsNote, type Run } from "@/lib/api/creation";
 import { pi, type PiAskQuestion, type PiFile, type PiFilesResult, type PiMessage, type PiModel, type PiUiAnswer, type PiUiRequest, type PiUploadSkipped, type PiWorkspaceRef } from "@/lib/api/pi";
 import { useCurrentUser } from "@/components/workspace/CurrentUser";
 import { topicPlaceholder, useComposerDraft } from "./composer-draft";
 import { usePiSession } from "./use-pi-session";
 import { Markdown } from "./Markdown";
+import { applyMarkdownFormat, continueMarkdownListOnEnter, type MdFormatAction } from "./markdown-composer";
 import { collapseDiffContext, diffLines, diffTags, parseMediaBatchOutput, parseXhsNoteOutput, type MediaBatch } from "./note-diff";
 import { XhsReferenceCard } from "../XhsReferenceCard";
 import { useUserPreferences } from "@/components/workspace/UserPreferencesContext";
 import { BerryStarburst } from "@/components/ui/BerryStarburst";
 import { ThinkingPrismIcon } from "@/components/ui/ThinkingPrismIcon";
+import { useCreationTheme } from "../CreationThemeToggle";
 import {
   buildFileTree,
   collectFromDataTransfer,
@@ -723,9 +725,57 @@ function normalizeFilesResult(result: PiFilesResult | null | undefined): PiFiles
 }
 
 function WelcomeLogo() {
-  const [playing, setPlaying] = useState(false);
-  const timer = useRef<number | undefined>(undefined);
-  useEffect(() => () => window.clearTimeout(timer.current), []);
+  const theme = useCreationTheme();
+  const [phase, setPhase] = useState<"idle" | "loading" | "playing" | "fading">("idle");
+  const fadeTimer = useRef<number | undefined>(undefined);
+  const doneTimer = useRef<number | undefined>(undefined);
+  const playToken = useRef(0);
+
+  const clearTimers = useCallback(() => {
+    window.clearTimeout(fadeTimer.current);
+    window.clearTimeout(doneTimer.current);
+    fadeTimer.current = undefined;
+    doneTimer.current = undefined;
+  }, []);
+
+  useEffect(() => () => {
+    playToken.current += 1;
+    clearTimers();
+  }, [clearTimers]);
+
+  const startPlayback = () => {
+    if (phase !== "idle") return;
+    playToken.current += 1;
+    clearTimers();
+    setPhase("loading");
+  };
+
+  const handleGifLoad = (img: HTMLImageElement) => {
+    const token = playToken.current;
+    const revealAndSchedule = () => {
+      if (playToken.current !== token) return;
+      clearTimers();
+      setPhase("playing");
+      // One cycle is 30 frames at 10 fps (3000ms); start 240ms crossfade on the last held frame.
+      fadeTimer.current = window.setTimeout(() => {
+        if (playToken.current === token) setPhase("fading");
+      }, 2760);
+      doneTimer.current = window.setTimeout(() => {
+        if (playToken.current === token) setPhase("idle");
+      }, 3040);
+    };
+    if (typeof img.decode === "function") {
+      void img.decode().catch(() => undefined).finally(revealAndSchedule);
+    } else {
+      revealAndSchedule();
+    }
+  };
+
+  const handleGifError = () => {
+    playToken.current += 1;
+    clearTimers();
+    setPhase("idle");
+  };
 
   return (
     <button
@@ -733,31 +783,34 @@ function WelcomeLogo() {
       className={styles.emptyHero}
       aria-label="播放摘星动画"
       title="播放摘星动画"
-      onClick={() => setPlaying(true)}
+      onClick={startPlayback}
     >
-      {playing ? (
-        <>
-          {/* Fade out the GIF's warm paper background on both themes. */}
+      <span className={styles.emptyHeroLayer} data-visible={phase !== "playing" ? "true" : "false"}>
+        <BerryStarburst size={78} />
+      </span>
+      {phase !== "idle" && (
+        <span className={styles.emptyHeroLayer} data-visible={phase === "playing" ? "true" : "false"}>
+          {/* Fade out the GIF's paper/white background cleanly per theme. */}
           <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
             <filter id="berry-paper" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
               <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 -6 -3 8.4 0" />
             </filter>
+            <filter id="berry-paper-dark" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+              <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  2.6 -3.3 -5.3 4.35 0" />
+            </filter>
           </svg>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src="/brand-draw.gif"
+            src={theme === "dark" ? "/brand-draw-dark.gif" : "/brand-draw.gif"}
             alt=""
             width={120}
             height={68}
-            style={{ filter: "url(#berry-paper)" }}
-            onLoad={() => {
-              // One cycle of the supplied animation, 30 frames at 10 fps.
-              timer.current = window.setTimeout(() => setPlaying(false), 3000);
-            }}
-            onError={() => setPlaying(false)}
+            style={{ filter: theme === "dark" ? "url(#berry-paper-dark)" : "url(#berry-paper)" }}
+            onLoad={(event) => handleGifLoad(event.currentTarget)}
+            onError={handleGifError}
           />
-        </>
-      ) : <BerryStarburst size={78} />}
+        </span>
+      )}
     </button>
   );
 }
@@ -780,6 +833,7 @@ function SessionPanel({
   const enabledStarterChips = preferences.create.chat.starterChips.filter((item) => item.enabled);
   const { text, generate, workspaceRefs, setWorkspaceRefs, setText, clearSent, validateRefs } = useComposerDraft(storageKey);
   const [jotting, setJotting] = useState(false);
+  const [previewMd, setPreviewMd] = useState(false);
   const [drawer, setDrawer] = useState<"files" | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
@@ -806,6 +860,7 @@ function SessionPanel({
   const collectingUpload = useRef(false);
   const dragDepth = useRef(0);
   const feed = useRef<HTMLDivElement>(null);
+  const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
   const follow = useRef(true);
   const seenStageRuns = useRef(new Set<string>());
@@ -1305,8 +1360,28 @@ function SessionPanel({
     const sent = await fire(text, mode, generate ? "generate" : "chat");
     if (sent) {
       clearSent();
+      setPreviewMd(false);
       setJotting(false);
     }
+  };
+
+  useLayoutEffect(() => {
+    const pending = pendingSelectionRef.current;
+    const el = input.current;
+    if (!pending || !el) return;
+    pendingSelectionRef.current = null;
+    el.focus();
+    el.setSelectionRange(pending.start, pending.end);
+  }, [text]);
+
+  const runMdAction = (action: MdFormatAction) => {
+    if (previewMd || !storageKey) return;
+    const el = input.current;
+    const start = el ? el.selectionStart : text.length;
+    const end = el ? el.selectionEnd : text.length;
+    const next = applyMarkdownFormat(text, start, end, action);
+    pendingSelectionRef.current = { start: next.start, end: next.end };
+    setText(next.value);
   };
 
   const fallbackModel = useMemo(() => (
@@ -1538,7 +1613,7 @@ function SessionPanel({
     || timeline.orphanTools.some((tool) => tool.status === "running"));
   const isTurnActive = Boolean(isLiveTurn || hasUiRequest);
   const showCenteredEmpty = Boolean(storageKey) && enabled && session.status === "ready" && !hasMessages && !isTurnActive;
-  const expanded = showCenteredEmpty && jotting;
+  const expanded = jotting;
   const showLiveAssistant = (isLiveTurn && !hasUiRequest) || timeline.orphanArtifacts.length > 0;
   const imagePromptText = generateImagePrompt || "请结合当前笔记内容，为这篇小红书笔记生成配图。";
   const videoPromptText = generateVideoPrompt || "请结合当前笔记内容，为这篇小红书笔记生成一条 5 秒竖屏短视频。";
@@ -1574,7 +1649,7 @@ function SessionPanel({
         </div>
       )}
 
-      {!showCenteredEmpty && enabled && <div className={styles.quickChips} role="group" aria-label="快捷优化指令">
+      {!showCenteredEmpty && enabled && !expanded && <div className={styles.quickChips} role="group" aria-label="快捷优化指令">
         <button type="button" disabled={sending} onClick={() => fillPromptToInput(imagePromptText)}>
           <ImageIcon size={12} aria-hidden="true" />生成图片
         </button>
@@ -1597,11 +1672,150 @@ function SessionPanel({
         {uploading.currentPath && <small className={styles.muted}>{uploading.currentPath}</small>}
       </div>}
 
-      <div className={styles.composer} data-jotting={expanded || undefined} data-centered={showCenteredEmpty ? "true" : undefined}>
-        {expanded && <div className={styles.jotHeader}>
-          <strong><PenLine size={15} />灵感速记</strong>
-          <button type="button" onClick={() => { setJotting(false); focusComposer(); }}>收起</button>
-        </div>}
+      <div
+        className={styles.composer}
+        data-jotting={expanded || undefined}
+        data-centered={showCenteredEmpty ? "true" : undefined}
+        onKeyDown={(event) => {
+          if (expanded && event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            setPreviewMd(false);
+            setJotting(false);
+          }
+        }}
+      >
+        {!expanded && (
+          <button
+            type="button"
+            className={styles.composerExpandBtn}
+            aria-label="展开输入框"
+            title="展开输入框（支持 Markdown）"
+            disabled={!storageKey}
+            onClick={() => {
+              setPreviewMd(false);
+              setJotting(true);
+              focusComposer();
+            }}
+          >
+            <Maximize2 size={13} aria-hidden="true" />
+          </button>
+        )}
+        {expanded && (
+          <div className={styles.mdToolbar}>
+            <div className={styles.mdTools} role="toolbar" aria-label="Markdown 格式工具栏">
+              <button
+                type="button"
+                className={styles.mdToolBtn}
+                aria-label="加粗"
+                title="加粗 (Ctrl/⌘+B)"
+                disabled={previewMd || !storageKey}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => runMdAction("bold")}
+              >
+                <Bold size={14} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={styles.mdToolBtn}
+                aria-label="斜体"
+                title="斜体 (Ctrl/⌘+I)"
+                disabled={previewMd || !storageKey}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => runMdAction("italic")}
+              >
+                <Italic size={14} aria-hidden="true" />
+              </button>
+              <span className={styles.mdDivider} aria-hidden="true" />
+              <button
+                type="button"
+                className={styles.mdToolBtn}
+                aria-label="一级标题"
+                title="一级标题 (# )"
+                disabled={previewMd || !storageKey}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => runMdAction("h1")}
+              >
+                H1
+              </button>
+              <button
+                type="button"
+                className={styles.mdToolBtn}
+                aria-label="二级标题"
+                title="二级标题 (## )"
+                disabled={previewMd || !storageKey}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => runMdAction("h2")}
+              >
+                H2
+              </button>
+              <button
+                type="button"
+                className={styles.mdToolBtn}
+                aria-label="三级标题"
+                title="三级标题 (### )"
+                disabled={previewMd || !storageKey}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => runMdAction("h3")}
+              >
+                H3
+              </button>
+              <span className={styles.mdDivider} aria-hidden="true" />
+              <button
+                type="button"
+                className={styles.mdToolBtn}
+                aria-label="无序列表"
+                title="无序列表 (- )"
+                disabled={previewMd || !storageKey}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => runMdAction("ul")}
+              >
+                <List size={15} aria-hidden="true" />
+              </button>
+              <button
+                type="button"
+                className={styles.mdToolBtn}
+                aria-label="有序列表"
+                title="有序列表 (1. )"
+                disabled={previewMd || !storageKey}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => runMdAction("ol")}
+              >
+                <ListOrdered size={15} aria-hidden="true" />
+              </button>
+            </div>
+            <div className={styles.mdToolbarRight}>
+              <button
+                type="button"
+                className={styles.mdPreviewToggle}
+                aria-pressed={previewMd}
+                aria-label={previewMd ? "返回编辑" : "预览 Markdown"}
+                title={previewMd ? "返回 Markdown 编辑" : "预览 Markdown 排版"}
+                onClick={() => {
+                  const next = !previewMd;
+                  setPreviewMd(next);
+                  if (!next) focusComposer();
+                }}
+              >
+                <Eye size={13} aria-hidden="true" />
+                <span>{previewMd ? "编辑" : "预览"}</span>
+              </button>
+              <button
+                type="button"
+                className={styles.mdCollapseBtn}
+                aria-label="收起"
+                title="收起输入框 (Esc)"
+                onClick={() => {
+                  setPreviewMd(false);
+                  setJotting(false);
+                  focusComposer();
+                }}
+              >
+                <Minimize2 size={13} aria-hidden="true" />
+              </button>
+            </div>
+          </div>
+        )}
         {workspaceRefs.length > 0 && <div className={styles.queue}>
           {workspaceRefs.map((ref) => {
             const showThumb = ref.kind !== "dir" && isImagePath(ref.path) && !failedQueueThumbs.has(ref.path);
@@ -1638,32 +1852,64 @@ function SessionPanel({
             );
           })}
         </div>}
-        <textarea ref={input} value={text} rows={generate ? Math.min(7, Math.max(3, text.split("\n").length)) : showCenteredEmpty ? 3 : 2} maxLength={20000} data-entry="conversation-input"
-          aria-label="输入创作想法" readOnly={!storageKey}
-          placeholder={expanded ? "随手记下想法，按回车换行…" : undefined}
-          onChange={(event) => setText(event.target.value)}
-          onPaste={(event) => {
-            const media = collectPastedMedia(event.clipboardData);
-            if (!media.files.length) return;
-            event.preventDefault();
-            if (busy || sending || collectingUpload.current || uploadAbort.current || pendingConflict) {
-              setNotice("请先完成当前操作，再粘贴图片或视频");
-              return;
-            }
-            void handleCollected(media);
-          }}
-          onKeyDown={(event) => {
-            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
-            if (expanded && event.key === "Escape") {
+        {expanded && previewMd ? (
+          <div className={styles.mdPreview} aria-label="Markdown 预览" tabIndex={-1}>
+            {text.trim() ? <Markdown text={text} /> : <p className={styles.mdPreviewEmpty}>暂无内容可预览</p>}
+          </div>
+        ) : (
+          <textarea
+            ref={input}
+            value={text}
+            rows={generate ? Math.min(7, Math.max(3, text.split("\n").length)) : showCenteredEmpty ? 3 : 2}
+            style={{ "--composer-rows": generate ? Math.min(7, Math.max(3, text.split("\n").length)) : showCenteredEmpty ? 3 : 2 } as CSSProperties}
+            maxLength={20000}
+            data-entry="conversation-input"
+            aria-label="输入创作想法" readOnly={!storageKey}
+            placeholder={expanded ? "支持 Markdown：# 标题、**加粗**、*斜体*、- 列表（回车换行，Ctrl/⌘+Enter 发送）" : undefined}
+            onChange={(event) => setText(event.target.value)}
+            onPaste={(event) => {
+              const media = collectPastedMedia(event.clipboardData);
+              if (!media.files.length) return;
               event.preventDefault();
-              event.stopPropagation();
-              setJotting(false);
-            }
-            if (event.key === "Enter" && !event.shiftKey && (!jotting || event.ctrlKey || event.metaKey)) {
-              event.preventDefault();
-              void submit(busy ? "followUp" : "send");
-            }
-          }} />
+              if (busy || sending || collectingUpload.current || uploadAbort.current || pendingConflict) {
+                setNotice("请先完成当前操作，再粘贴图片或视频");
+                return;
+              }
+              void handleCollected(media);
+            }}
+            onKeyDown={(event) => {
+              if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+              if (expanded && event.key === "Escape") {
+                event.preventDefault();
+                event.stopPropagation();
+                setPreviewMd(false);
+                setJotting(false);
+                return;
+              }
+              if (expanded && (event.ctrlKey || event.metaKey) && !event.altKey) {
+                const lower = event.key.toLowerCase();
+                if (lower === "b" || lower === "i") {
+                  event.preventDefault();
+                  runMdAction(lower === "b" ? "bold" : "italic");
+                  return;
+                }
+              }
+              if (expanded && event.key === "Enter" && !event.shiftKey && !event.ctrlKey && !event.metaKey) {
+                const el = event.currentTarget;
+                const next = continueMarkdownListOnEnter(text, el.selectionStart, el.selectionEnd);
+                if (next) {
+                  event.preventDefault();
+                  pendingSelectionRef.current = { start: next.start, end: next.end };
+                  setText(next.value);
+                  return;
+                }
+              }
+              if (event.key === "Enter" && !event.shiftKey && (!expanded || event.ctrlKey || event.metaKey)) {
+                event.preventDefault();
+                void submit(busy ? "followUp" : "send");
+              }
+            }} />
+        )}
         <div className={styles.composerBar}>
           <div className={styles.composerTools} role="toolbar" aria-label="创作工具栏">
             <button
@@ -1957,7 +2203,7 @@ function SessionPanel({
               className={shell.quiet}
               title="灵感速记"
               aria-label="灵感速记"
-              onClick={() => { setJotting(true); focusComposer(); }}
+              onClick={() => { setPreviewMd(false); setJotting(true); focusComposer(); }}
             >
               <PenLine size={14} aria-hidden="true" />
               <span className={styles.emptyActionLabel}>灵感速记</span>
@@ -2069,6 +2315,7 @@ function SessionPanel({
           void fire(payload.value, payload.mode, payload.kind, payload.requestId).then((sent) => {
             if (sent && text === payload.value) {
               clearSent();
+              setPreviewMd(false);
               setJotting(false);
             }
           });

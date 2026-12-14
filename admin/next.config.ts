@@ -21,8 +21,8 @@ const nextConfig: NextConfig = {
   async rewrites() {
     return {
       beforeFiles: [
-        // 官网自带的示例图在官网项目的 public/showcase/ 里，后台列表的缩略图从官网取
-        { source: "/showcase/:path*", destination: `${siteUrl}/showcase/:path*` },
+        // 至少匹配一段图片路径，保留 /showcase 给后台的作品展示编辑页。
+        { source: "/showcase/:path+", destination: `${siteUrl}/showcase/:path+` },
         ...(apiProxyTarget ? [{ source: "/api/:path*", destination: `${apiProxyTarget}/:path*` }] : []),
       ],
       afterFiles: [],
