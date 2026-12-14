@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type MouseEvent, type PointerEvent, type ReactNode } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
@@ -153,6 +153,165 @@ async function migrateMarks() {
       localStorage.setItem(DEMO_PUBLISHED_KEY, JSON.stringify(current));
     } catch { /* A later import is idempotent. */ }
   }
+}
+
+function clampNumber(value: number, min: number, max: number) {
+  return Math.min(max, Math.max(min, value));
+}
+
+function PublishTiltCard({ children }: { children: ReactNode }) {
+  const cardRef = useRef<HTMLElement>(null);
+  const timerRef = useRef<number | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const pressingRef = useRef(false);
+  const suppressClickRef = useRef(false);
+  const suppressResetRef = useRef<number | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
+  const startPointRef = useRef({ x: 0, y: 0 });
+  const lastPointRef = useRef({ x: 0, y: 0 });
+  const rectRef = useRef<DOMRect | null>(null);
+
+  const applyTilt = useCallback((clientX: number, clientY: number) => {
+    const el = cardRef.current;
+    const rect = rectRef.current;
+    if (!el || !rect) return;
+    const halfW = Math.max(rect.width / 2, 1);
+    const halfH = Math.max(rect.height / 2, 1);
+    const cx = rect.left + halfW;
+    const cy = rect.top + halfH;
+    const nx = clampNumber((clientX - cx) / halfW, -1.15, 1.15);
+    const ny = clampNumber((clientY - cy) / halfH, -1.15, 1.15);
+    el.style.setProperty("--tilt-ry", `${(nx * 13).toFixed(2)}deg`);
+    el.style.setProperty("--tilt-rx", `${(-ny * 13).toFixed(2)}deg`);
+    el.style.setProperty("--tilt-tx", `${(nx * 14).toFixed(1)}px`);
+    el.style.setProperty("--tilt-ty", `${(ny * 12 - 6).toFixed(1)}px`);
+    el.style.setProperty("--glare-x", `${clampNumber(((nx + 1) / 2) * 100, 5, 95).toFixed(1)}%`);
+    el.style.setProperty("--glare-y", `${clampNumber(((ny + 1) / 2) * 100, 5, 95).toFixed(1)}%`);
+  }, []);
+
+  const endPress = useCallback(() => {
+    if (timerRef.current !== null) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (rafRef.current !== null) {
+      window.cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    const el = cardRef.current;
+    const pointerId = pointerIdRef.current;
+    pointerIdRef.current = null;
+    if (el && pointerId !== null) {
+      try {
+        if (el.hasPointerCapture?.(pointerId)) {
+          el.releasePointerCapture(pointerId);
+        }
+      } catch {
+        /* 忽略未捕获或已释放异常 */
+      }
+    }
+    pressingRef.current = false;
+    rectRef.current = null;
+    if (el) {
+      el.removeAttribute("data-pressing-3d");
+      el.style.removeProperty("--tilt-ry");
+      el.style.removeProperty("--tilt-rx");
+      el.style.removeProperty("--tilt-tx");
+      el.style.removeProperty("--tilt-ty");
+      el.style.removeProperty("--glare-x");
+      el.style.removeProperty("--glare-y");
+    }
+    if (suppressClickRef.current) {
+      if (suppressResetRef.current !== null) window.clearTimeout(suppressResetRef.current);
+      suppressResetRef.current = window.setTimeout(() => {
+        suppressClickRef.current = false;
+        suppressResetRef.current = null;
+      }, 120);
+    }
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+      if (rafRef.current !== null) window.cancelAnimationFrame(rafRef.current);
+      if (suppressResetRef.current !== null) window.clearTimeout(suppressResetRef.current);
+    };
+  }, []);
+
+  function onPointerDown(event: PointerEvent<HTMLElement>) {
+    if (event.button !== 0) return;
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('[data-card-footer="true"] button, [data-card-footer="true"] a')) return;
+    const el = cardRef.current;
+    if (!el) return;
+    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
+    pointerIdRef.current = event.pointerId;
+    startPointRef.current = { x: event.clientX, y: event.clientY };
+    lastPointRef.current = { x: event.clientX, y: event.clientY };
+    rectRef.current = el.getBoundingClientRect();
+    timerRef.current = window.setTimeout(() => {
+      timerRef.current = null;
+      const node = cardRef.current;
+      if (!node || pointerIdRef.current === null) return;
+      pressingRef.current = true;
+      suppressClickRef.current = true;
+      node.setAttribute("data-pressing-3d", "true");
+      try {
+        node.setPointerCapture?.(pointerIdRef.current);
+      } catch {
+        /* 浏览器不支持或已释放指针时仍保持跟随 */
+      }
+      applyTilt(lastPointRef.current.x, lastPointRef.current.y);
+    }, 160);
+  }
+
+  function onPointerMove(event: PointerEvent<HTMLElement>) {
+    lastPointRef.current = { x: event.clientX, y: event.clientY };
+    if (!pressingRef.current) {
+      if (
+        timerRef.current !== null
+        && Math.hypot(event.clientX - startPointRef.current.x, event.clientY - startPointRef.current.y) > 10
+      ) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+        pointerIdRef.current = null;
+      }
+      return;
+    }
+    if (rafRef.current !== null) return;
+    rafRef.current = window.requestAnimationFrame(() => {
+      rafRef.current = null;
+      if (pressingRef.current) {
+        applyTilt(lastPointRef.current.x, lastPointRef.current.y);
+      }
+    });
+  }
+
+  function onClickCapture(event: MouseEvent<HTMLElement>) {
+    if (!suppressClickRef.current) return;
+    event.preventDefault();
+    event.stopPropagation();
+    suppressClickRef.current = false;
+    if (suppressResetRef.current !== null) {
+      window.clearTimeout(suppressResetRef.current);
+      suppressResetRef.current = null;
+    }
+  }
+
+  return (
+    <article
+      ref={cardRef}
+      className={styles.card}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endPress}
+      onPointerCancel={endPress}
+      onLostPointerCapture={endPress}
+      onClickCapture={onClickCapture}
+    >
+      {children}
+    </article>
+  );
 }
 
 function closeQrParam() {
@@ -620,7 +779,7 @@ function PublishContent() {
               const thumb = item.coverUrl || item.imageUrls[0] || null;
               const mediaCount = item.noteKind === "video" ? 1 : item.previewUrls.length;
               return (
-                <article key={item.finalizationId} className={styles.card}>
+                <PublishTiltCard key={item.finalizationId}>
                   <button
                     type="button"
                     className={styles.cardCoverBtn}
@@ -659,7 +818,7 @@ function PublishContent() {
                     </div>
                   </button>
 
-                  <div className={styles.cardFooter}>
+                  <div className={styles.cardFooter} data-card-footer="true">
                     <button
                       type="button"
                       className={styles.publishBtn}
@@ -713,7 +872,7 @@ function PublishContent() {
                       )}
                     </div>
                   </div>
-                </article>
+                </PublishTiltCard>
               );
             })}
           </div>
@@ -897,7 +1056,6 @@ function PublishContent() {
                         data-active={stepIndex === currentStep ? "true" : undefined}
                         aria-current={stepIndex === currentStep ? "step" : undefined}
                       >
-                        <b>{stepIndex + 1}</b>
                         <span>{stepLabel}</span>
                       </div>
                     );

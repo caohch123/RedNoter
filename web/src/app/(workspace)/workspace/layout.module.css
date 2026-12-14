@@ -87,6 +87,7 @@
   --rose-soft: var(--accent-soft);
 
   --flank-width: clamp(300px, 22.5vw, 340px);
+  --sidebar-width: clamp(224px, 16.5vw, 252px);
 
   display: flex;
   min-height: 100dvh;
@@ -195,6 +196,20 @@
   color: var(--ink);
 }
 
+/* 发布管理、话题追踪与素材库隐藏右侧文档滚动条，仍保留滚轮与触控板滚动。 */
+:global(html:has([data-publish-page], [data-library-page])),
+:global(html:has([data-publish-page], [data-library-page]) body) {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+:global(html:has([data-publish-page], [data-library-page]))::-webkit-scrollbar,
+:global(html:has([data-publish-page], [data-library-page]) body)::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
 /* 窄屏发布与列表页仅预留图标栏，展开侧栏时浮在网格上方。 */
 @media (max-width: 899px) {
   .shell:has(.stage > :is([data-publish-page], [data-library-page])) {
@@ -215,8 +230,8 @@
   position: sticky;
   top: 0;
   z-index: 40;
-  flex: 0 0 var(--flank-width);
-  width: var(--flank-width);
+  flex: 0 0 var(--sidebar-width);
+  width: var(--sidebar-width);
   height: 100dvh;
   display: flex;
   flex-direction: column;

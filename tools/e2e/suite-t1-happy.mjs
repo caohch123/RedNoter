@@ -1263,7 +1263,7 @@ export function registerTier1Tests(registry) {
             const aside = document.querySelector("aside");
             if (!aside) return true;
             const w = aside.getBoundingClientRect().width;
-            return collapsed ? w <= 62 : w >= 298;
+            return collapsed ? w <= 62 : w >= 220;
           },
           { collapsed: width < 900 },
           { timeout: 2000 },

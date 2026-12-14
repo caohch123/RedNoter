@@ -132,8 +132,7 @@
   }
   .panel[data-artifact="true"] .editorActions {
     width: 100%;
-    justify-content: flex-end;
-    gap: 6px;
+    gap: 8px;
   }
   .panel[data-artifact="true"] .editorActions button,
   .panel[data-artifact="true"] .editorActions a {
@@ -313,7 +312,7 @@
   font-size: 12.5px;
   font-weight: 550;
   cursor: pointer;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, transform 110ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease, box-shadow 140ms ease, transform 110ms ease;
 }
 
 .primary,
@@ -1756,30 +1755,53 @@
 
 .editorFoot {
   display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 10px;
-  padding: 10px 20px;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 18px 12px;
   background: var(--bg-surface);
   flex-shrink: 0;
 }
 
 .editorActions {
-  margin-left: auto;
-  flex-wrap: nowrap;
+  width: 100%;
+  margin-left: 0;
   max-width: 100%;
   min-width: 0;
-  justify-content: flex-end;
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
   align-items: center;
-  gap: 8px;
+  gap: 10px;
+}
+
+.editorActions > a {
+  grid-column: 1 / -1;
 }
 
 .editorActions button,
 .editorActions a {
+  width: 100%;
+  min-width: 0;
   white-space: nowrap;
-  flex-shrink: 0;
+  box-shadow: 0 1px 3px rgba(31, 29, 26, 0.10), 0 1px 2px rgba(31, 29, 26, 0.06);
+}
+
+.editorActions button:hover:not(:disabled),
+.editorActions a:hover {
+  box-shadow: 0 3px 8px rgba(31, 29, 26, 0.14), 0 1px 3px rgba(31, 29, 26, 0.08);
+}
+
+.editorActions .primary {
+  box-shadow: 0 2px 6px rgba(176, 42, 74, 0.24), 0 1px 2px rgba(31, 29, 26, 0.08);
+}
+
+.editorActions .primary:hover:not(:disabled) {
+  box-shadow: 0 4px 12px rgba(176, 42, 74, 0.30), 0 1px 3px rgba(31, 29, 26, 0.10);
+}
+
+:global(html[data-creation-mode="dark"]) .editorActions button,
+:global(html[data-creation-mode="dark"]) .editorActions a {
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.34), 0 1px 2px rgba(0, 0, 0, 0.24);
 }
 
 /* ---------- 画布内 Diff 审阅视图 ---------- */

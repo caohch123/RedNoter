@@ -1258,20 +1258,22 @@ function Editor({
       </div>
 
       <footer className={styles.editorFoot}>
-        <div className={styles.saveInfo}>
-          {reopenConflict ? (
-            <button type="button" className={styles.conflictChip} onClick={reopenConflict}>
-              待处理冲突
-            </button>
-          ) : (
-            <span className={styles.saveStatus} data-save-error={state === "未保存"} role="status">
-              {named && state === "已保存" && <Check size={13} aria-hidden="true" />}
-              {saveStatus}
-              {state === "未保存" && <button type="button" disabled={busy} onClick={retrySave}>重试</button>}
-            </span>
-          )}
-          {missing && <p className={styles.actionHint} id={hintId}>{missing}</p>}
-        </div>
+        {(reopenConflict || saveStatus || missing) && (
+          <div className={styles.saveInfo}>
+            {reopenConflict ? (
+              <button type="button" className={styles.conflictChip} onClick={reopenConflict}>
+                待处理冲突
+              </button>
+            ) : (
+              <span className={styles.saveStatus} data-save-error={state === "未保存"} role="status">
+                {named && state === "已保存" && <Check size={13} aria-hidden="true" />}
+                {saveStatus}
+                {state === "未保存" && <button type="button" disabled={busy} onClick={retrySave}>重试</button>}
+              </span>
+            )}
+            {missing && <p className={styles.actionHint} id={hintId}>{missing}</p>}
+          </div>
+        )}
         <div className={styles.editorActions}>
           <button type="button" className={styles.quiet} disabled={busy || !canRegenerate} title={regenerateHint} onClick={regenerate}>
             <RotateCcw size={14} aria-hidden="true" />
