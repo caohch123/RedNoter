@@ -872,7 +872,11 @@ function Brief({
           aria-describedby={reason ? hintId : undefined}
           onClick={fillBrief}
         >
-          <Sparkles size={15} aria-hidden="true" />
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
+            <path d="M10.5 2.5C10.9 7.2 12.1 8.4 16.8 8.8C12.1 9.2 10.9 10.4 10.5 15.1C10.1 10.4 8.9 9.2 4.2 8.8C8.9 8.4 10.1 7.2 10.5 2.5Z" />
+            <path d="M18.2 13.5C18.45 15.7 19.05 16.3 21.2 16.55C19.05 16.8 18.45 17.4 18.2 19.6C17.95 17.4 17.35 16.8 15.2 16.55C17.35 16.3 17.95 15.7 18.2 13.5Z" />
+            <path d="M6.2 16.2C6.38 17.65 6.8 18.08 8.25 18.25C6.8 18.42 6.38 18.85 6.2 20.3C6.02 18.85 5.6 18.42 4.15 18.25C5.6 18.08 6.02 17.65 6.2 16.2Z" />
+          </svg>
           填入对话框
         </button>
       </footer>

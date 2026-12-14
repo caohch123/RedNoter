@@ -442,6 +442,8 @@
 /* ---------- 候选稿与媒体 Artifact 卡片 ---------- */
 
 .candidate {
+  min-width: 0;
+  max-width: 100%;
   padding: 14px;
   border-radius: 12px;
   border: 1px solid var(--line-strong);
@@ -520,8 +522,36 @@
 }
 
 .diffSection {
+  min-width: 0;
+  max-width: 100%;
   display: grid;
   gap: 4px;
+}
+
+.diffSection details {
+  min-width: 0;
+  max-width: 100%;
+}
+
+.diffSection details summary {
+  cursor: pointer;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.diffSection details pre {
+  margin: 6px 0 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--bg-rail);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 1.7;
+  color: var(--ink-prose);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  max-width: 100%;
 }
 
 .diffSection > small {
@@ -607,7 +637,10 @@
 .diffLineRemove pre,
 .diffLineSame pre {
   margin: 0;
+  min-width: 0;
   white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  word-break: break-word;
   font-family: inherit;
 }
 
@@ -618,6 +651,11 @@
   background: var(--bg-rail);
 }
 
+.appliedSummary {
+  min-width: 0;
+  max-width: 100%;
+}
+
 .appliedSummary summary {
   cursor: pointer;
   font-size: 12px;
@@ -625,6 +663,8 @@
 }
 
 .appliedSummaryBody {
+  min-width: 0;
+  max-width: 100%;
   margin-top: 8px;
   display: grid;
   gap: 8px;
@@ -1650,24 +1690,20 @@
 
 .uiMessage {
   margin: 0;
+  min-width: 0;
   white-space: pre-wrap;
-  font-family: inherit;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  font-family: var(--font-sans);
   font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
 }
 
-.uiOptions,
 .uiActions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
-}
-
-.uiOptions button {
-  padding: 6px 12px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--bg-rail);
-  cursor: pointer;
 }
 
 .uiInput {

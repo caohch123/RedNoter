@@ -96,7 +96,14 @@
 }
 
 .railGroup,
-.index,
+.index {
+  container-type: inline-size;
+  min-width: 0;
+  display: grid;
+  align-content: start;
+  gap: 14px;
+}
+
 .form,
 .detail {
   min-width: 0;
@@ -451,9 +458,37 @@
 
 .cardGrid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 14px;
   align-items: stretch;
+}
+
+@container (min-width: 480px) {
+  .cardGrid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 14px;
+  }
+}
+
+@container (min-width: 720px) {
+  .cardGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 16px;
+  }
+}
+
+@container (min-width: 980px) {
+  .cardGrid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
+
+@container (min-width: 1260px) {
+  .cardGrid {
+    grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+    gap: 18px;
+  }
 }
 
 .card {
@@ -1044,11 +1079,6 @@
     gap: 20px;
   }
 
-  .cardGrid {
-    grid-template-columns: repeat(auto-fill, minmax(195px, 1fr));
-    gap: 14px;
-  }
-
   .noteModalSplit {
     grid-template-columns: 1fr;
     grid-template-rows: minmax(260px, 44dvh) minmax(0, 1fr);
@@ -1058,6 +1088,57 @@
   .noteMediaStage {
     border-right: 0;
     border-bottom: 1px solid var(--line);
+  }
+}
+
+@media (max-width: 899px) {
+  .page {
+    padding: 22px 16px 48px;
+  }
+
+  .page > header {
+    padding-bottom: 16px;
+  }
+
+  .desk {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 18px;
+    margin-top: 18px;
+  }
+
+  .rail {
+    gap: 12px;
+  }
+
+  .railGroup {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .railHeading {
+    flex: 1 0 100%;
+  }
+
+  .railGroup + .railGroup {
+    padding-top: 12px;
+  }
+
+  .railItem {
+    flex: 0 0 auto;
+    border: 1px solid var(--line);
+    border-radius: 999px;
+  }
+
+  .railItem:has([aria-pressed="true"]) {
+    border-color: var(--line-strong);
+  }
+
+  .railChoice {
+    width: auto;
+    padding: 5px 11px;
+    border-radius: 999px;
   }
 }
 

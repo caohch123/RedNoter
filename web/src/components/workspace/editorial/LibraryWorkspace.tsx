@@ -112,6 +112,7 @@ export function LibraryLayout({
 }) {
   return (
     <main
+      data-library-page=""
       className={`${editorial.editorialScope} ${styles.page}`}
       onDragEnter={onDragEnter}
       onDragOver={onDragOver}

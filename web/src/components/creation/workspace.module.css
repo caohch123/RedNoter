@@ -576,10 +576,10 @@
   --line: #e6e3ea;
   --line-strong: #cdc7d2;
   --brief-berry: #b02a4a;
-  --brief-selected: #fceef2;
+  --brief-selected: #ffffff;
   --brief-text: #982442;
   accent-color: var(--brief-berry);
-  background: linear-gradient(#f8f9fc, var(--bg-rail) 45%, #fff9fa);
+  background: var(--bg-rail);
 }
 
 :global(html[data-creation-mode="dark"]) :is(.briefDrawer, .panel[data-rail="true"]) {
@@ -592,7 +592,7 @@
   --line: #403e46;
   --line-strong: #57525e;
   --brief-berry: #ed83a0;
-  --brief-selected: #462835;
+  --brief-selected: var(--bg-surface);
   --brief-text: #ffaac1;
   background: var(--bg-rail);
 }
@@ -664,13 +664,13 @@
 .field textarea:focus,
 .field select:focus {
   border-color: var(--brief-berry, var(--line-strong));
-  box-shadow: 0 0 0 3px var(--brief-selected, rgba(31, 29, 26, 0.06));
+  box-shadow: var(--focus-ring);
 }
 
 :global(html[data-creation-mode="dark"]) .field input:not([type="checkbox"]):not([type="radio"]):not([type="range"]):focus,
 :global(html[data-creation-mode="dark"]) .field textarea:focus,
 :global(html[data-creation-mode="dark"]) .field select:focus {
-  box-shadow: 0 0 0 3px var(--brief-selected, rgba(243, 241, 236, 0.08));
+  box-shadow: var(--focus-ring);
 }
 
 .rangeWrap {
@@ -890,9 +890,10 @@
 .steps button[aria-current="step"],
 :is(.briefDrawer, .panel[data-rail="true"]) .choices button[aria-pressed="true"] {
   font-weight: 600;
-  border-color: color-mix(in srgb, var(--brief-berry) 28%, transparent);
-  background: var(--brief-selected);
+  border-color: color-mix(in srgb, var(--brief-berry) 48%, transparent);
+  background: var(--bg-surface);
   color: var(--brief-text);
+  box-shadow: 0 1px 2px rgba(31, 29, 26, 0.06);
 }
 
 .briefFoot {
@@ -1004,7 +1005,6 @@
   display: grid;
   gap: 6px;
   padding-top: 8px;
-  border-top: 1px solid var(--line);
 }
 
 .templateSaveLabel {

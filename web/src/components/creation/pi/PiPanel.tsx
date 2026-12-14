@@ -301,8 +301,18 @@ function AskCard({ request, answer }: { request: PiUiRequest; answer: (payload: 
   </div>;
 }
 
+function parseSelectOption(raw: string): { label: string; recommended: boolean } {
+  const match = raw.match(/^(.*?)\s*[（(]推荐[）)]\s*$/u);
+  if (!match) return { label: raw, recommended: false };
+  return { label: match[1].trim() || raw, recommended: true };
+}
+
 function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (payload: PiUiAnswer) => Promise<boolean> }) {
   const [value, setValue] = useState(request.prefill ?? "");
+  const [selectedOption, setSelectedOption] = useState(() => {
+    const opts = request.options ?? [];
+    return opts.find((opt) => parseSelectOption(opt).recommended) ?? opts[0] ?? "";
+  });
   const [submitting, setSubmitting] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
   const [steps, setSteps] = useState(() => (request.planSteps ?? []).map((text, id) => ({ id, text })));
@@ -322,9 +332,12 @@ function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (pay
   if (request.method === "plan") {
     const planSteps = steps.map((step) => step.text.trim());
     const canConfirm = planSteps.length > 0 && planSteps.every(Boolean);
-    return <div className={styles.uiCard} role="group" aria-label={request.title ?? "方案确认"}>
+    return <div className={styles.askCard} role="group" aria-label={request.title ?? "方案确认"}>
       <div className={styles.planHeader}>
-        <strong>{request.title || "方案确认"}</strong>
+        <div className={styles.askHead}>
+          <Sparkles size={14} aria-hidden="true" />
+          <strong>{request.title || "方案确认"}</strong>
+        </div>
         <button
           type="button"
           className={shell.quiet}
@@ -369,20 +382,51 @@ function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (pay
       </div>
     </div>;
   }
-  return <div className={styles.uiCard} role="group" aria-label={request.title ?? "需要确认"}>
-    <strong>{request.title || (request.method === "confirm" ? "需要确认" : "需要输入")}</strong>
-    {request.message && <pre className={styles.uiMessage}>{request.message}</pre>}
-    {request.method === "select" && <div className={styles.uiOptions}>
-      {(request.options ?? []).map((option) => <button key={option} type="button" disabled={submitting} onClick={() => void sendPayload({ value: option })}>{option}</button>)}
+  const selectOptions = request.options ?? [];
+  const defaultTitle = request.method === "select" ? "请选择" : request.method === "confirm" ? "需要确认" : "需要输入";
+  return <div className={styles.askCard} role="group" aria-label={request.title ?? defaultTitle}>
+    <div className={styles.askHead}>
+      <Sparkles size={14} aria-hidden="true" />
+      <strong>{request.title || defaultTitle}</strong>
+    </div>
+    {request.message && <p className={styles.uiMessage}>{request.message}</p>}
+    {request.method === "select" && <div className={styles.askOptions}>
+      {selectOptions.map((option) => {
+        const parsed = parseSelectOption(option);
+        const active = selectedOption === option;
+        return <button
+          key={option}
+          type="button"
+          aria-pressed={active}
+          className={styles.askOption}
+          disabled={submitting}
+          onClick={() => setSelectedOption(option)}
+        >
+          <span className={styles.askIndicator} data-checked={active} aria-hidden="true">
+            {active && <span className={styles.askIndicatorDot} />}
+          </span>
+          <span className={styles.askOptionBody}>
+            <span className={styles.askOptionMain}>
+              <strong>{parsed.label}</strong>
+              {parsed.recommended && <span className={styles.recTag}>推荐</span>}
+            </span>
+          </span>
+        </button>;
+      })}
     </div>}
     {(request.method === "input" || request.method === "editor") && <div className={styles.uiInput}>
       <input value={value} disabled={submitting} placeholder={request.placeholder} onChange={(event) => setValue(event.target.value)} />
       <button type="button" className={shell.primary} disabled={submitting} onClick={() => void sendPayload({ value })}>{submitting ? "提交中…" : "提交"}</button>
     </div>}
     <div className={styles.uiActions}>
+      {request.method === "select" && (
+        <button type="button" className={shell.primary} disabled={submitting || !selectedOption} onClick={() => void sendPayload({ value: selectedOption })}>
+          {submitting ? "提交中…" : "确认并继续"}
+        </button>
+      )}
       {request.method === "confirm" && <>
         <button type="button" className={shell.primary} disabled={submitting} onClick={() => void sendPayload({ confirmed: true })}>{submitting ? "提交中…" : "确认"}</button>
-        <button type="button" disabled={submitting} onClick={() => void sendPayload({ confirmed: false })}>不同意</button>
+        <button type="button" className={shell.quiet} disabled={submitting} onClick={() => void sendPayload({ confirmed: false })}>不同意</button>
       </>}
       <button type="button" className={shell.quiet} disabled={submitting} onClick={() => void sendPayload({ cancelled: true })}>取消</button>
     </div>

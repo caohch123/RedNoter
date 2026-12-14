@@ -117,7 +117,7 @@ export function WorkspaceShellProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const desktopCollapsed = useSyncExternalStore(subscribeSidebar, readSidebarCollapsed, () => false);
   const narrow = useSyncExternalStore(subscribeNarrowScreen, () => window.matchMedia(narrowQuery).matches, () => false);
-  const compactPublish = pathname === "/workspace/publish" && narrow;
+  const compactPublish = (pathname === "/workspace/publish" || pathname === "/workspace/topics" || pathname === "/workspace/assets") && narrow;
   const [compactCollapsed, setCompactCollapsed] = useState(true);
   const sidebarCollapsed = compactPublish ? compactCollapsed : desktopCollapsed;
   const [commandOpen, setCommandOpen] = useState(false);
