@@ -170,7 +170,7 @@ export type DraftRunStatus = {
   runs: RunStatus[];
   missing: string[];
 };
-export type Summary = { id: string; name: string; title: string; savedAt: string | null; updatedAt: string; pinnedAt: string | null };
+export type Summary = { id: string; name: string; title: string; savedAt: string | null; updatedAt: string; pinnedAt: string | null; lastConversationAt?: string | null };
 export type Checks = { errors: string[]; warnings: string[]; hasCover: boolean; hasVideo: boolean; imageCount: number; revision: number };
 const base = "/v1/creation";
 const draft = (id: string) => `${base}/drafts/${id}`;

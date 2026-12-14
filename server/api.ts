@@ -373,13 +373,48 @@ api.get(`${prefix}/drafts`, async (req) => {
   const drafts = await db.draft.findMany({
     where,
     orderBy: [{ pinnedAt: { sort: "desc", nulls: "last" } }, { updatedAt: "desc" }, { id: "desc" }],
-    select: { id: true, name: true, data: true, savedName: true, savedAt: true, updatedAt: true, pinnedAt: true },
+    select: {
+      id: true,
+      name: true,
+      data: true,
+      savedName: true,
+      savedAt: true,
+      updatedAt: true,
+      pinnedAt: true,
+      piSessions: {
+        orderBy: { updatedAt: "desc" },
+        take: 3,
+        select: {
+          updatedAt: true,
+          requests: {
+            orderBy: { updatedAt: "desc" },
+            take: 1,
+            select: { updatedAt: true },
+          },
+        },
+      },
+    },
     ...(anchor ? { cursor: { id: anchor.id }, skip: 1 } : {}), take: 31,
   });
   return {
-    items: drafts.slice(0, 30).map(({ id, name, data, savedName, savedAt, updatedAt, pinnedAt }) => ({
-      id, name: name ?? savedName!, title: draftSchema.parse(data).title, savedAt, updatedAt, pinnedAt,
-    })),
+    items: drafts.slice(0, 30).map(({ id, name, data, savedName, savedAt, updatedAt, pinnedAt, piSessions }) => {
+      let maxConversationMs = 0;
+      for (const s of piSessions) {
+        const sMs = s.updatedAt.getTime();
+        if (sMs > maxConversationMs) maxConversationMs = sMs;
+        const reqMs = s.requests[0]?.updatedAt.getTime() ?? 0;
+        if (reqMs > maxConversationMs) maxConversationMs = reqMs;
+      }
+      return {
+        id,
+        name: name ?? savedName!,
+        title: draftSchema.parse(data).title,
+        savedAt,
+        updatedAt,
+        pinnedAt,
+        lastConversationAt: maxConversationMs > 0 ? new Date(maxConversationMs).toISOString() : null,
+      };
+    }),
     nextCursor: drafts.length > 30 ? drafts[29].id : null,
   };
 });

@@ -50,12 +50,7 @@ export function CommandPalette() {
         onClick={() => setCommandOpen(true)}
       >
         <Search size={14} aria-hidden="true" />
-        {!sidebarCollapsed && (
-          <>
-            <span>搜索与指令</span>
-            <kbd>⌘K</kbd>
-          </>
-        )}
+        {!sidebarCollapsed && <span>搜索与指令</span>}
       </button>
     );
   }

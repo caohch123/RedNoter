@@ -87,7 +87,7 @@
   --rose-soft: var(--accent-soft);
 
   --flank-width: clamp(300px, 22.5vw, 340px);
-  --sidebar-width: clamp(224px, 16.5vw, 252px);
+  --sidebar-width: clamp(256px, 18.5vw, 282px);
 
   display: flex;
   min-height: 100dvh;
@@ -336,6 +336,8 @@
   position: relative;
   z-index: 5;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
   gap: 6px;
   margin-bottom: 12px;
   width: 100%;
@@ -417,25 +419,6 @@
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-
-.cmdBtn kbd {
-  font-family: var(--font-mono);
-  font-size: 10.5px;
-  font-weight: 600;
-  padding: 2px 6px;
-  border-radius: 6px;
-  border: 0;
-  background: linear-gradient(135deg, #b02a4a 0%, #e1693b 52%, #7c3aed 100%);
-  color: #ffffff;
-  letter-spacing: 0.02em;
-  box-shadow: 0 1px 4px rgba(176, 42, 74, 0.22);
-}
-
-:global(html[data-creation-mode="dark"]) .cmdBtn kbd {
-  background: linear-gradient(135deg, #e85d7d 0%, #f08a4b 52%, #a78bfa 100%);
-  color: #191816;
-  box-shadow: 0 1px 6px rgba(232, 93, 125, 0.28);
 }
 
 .sidebar[data-collapsed="true"] .cmdBtn {
@@ -579,13 +562,47 @@
   white-space: nowrap;
 }
 
+.draftsTools {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 5px;
+  min-width: 0;
+  flex: 1;
+}
+
+.draftSortBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.48);
+  color: var(--muted);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background-color 130ms ease, color 130ms ease, border-color 130ms ease;
+}
+
+:global(html[data-creation-mode="dark"]) .draftSortBtn {
+  background: rgba(255, 255, 255, 0.05);
+}
+
+.draftSortBtn:hover {
+  background: var(--row-hover);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
 .draftFilter {
   display: inline-flex;
   align-items: center;
   gap: 5px;
   min-width: 0;
   flex: 1;
-  max-width: 140px;
+  max-width: 126px;
   height: 24px;
   padding: 0 7px;
   border-radius: 6px;
@@ -1193,6 +1210,7 @@
 .cmdAnchorWrap {
   position: relative;
   width: 100%;
+  min-width: 0;
 }
 
 .cmdBtn[data-active="true"] {
@@ -1201,10 +1219,13 @@
 }
 
 .cmdInlineInput {
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 7px;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   height: 32px;
   padding: 0 6px 0 10px;
   border-radius: 8px;
@@ -1220,7 +1241,8 @@
 }
 
 .cmdInlineInput input {
-  flex: 1 1 auto;
+  flex: 1 1 0;
+  width: 0;
   min-width: 0;
   border: 0;
   background: transparent;

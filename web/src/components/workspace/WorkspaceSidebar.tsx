@@ -5,6 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Check,
+  ClockArrowDown,
+  ClockArrowUp,
   FolderClosed,
   FolderOpen,
   Compass,
@@ -80,6 +82,7 @@ export function WorkspaceSidebar() {
   } = useWorkspaceShell();
 
   const [query, setQuery] = useState("");
+  const [sortOrder, setSortOrder] = useState<"desc" | "asc">("desc");
   const mounted = useRef(false);
   const [expandedDrafts, setExpandedDrafts] = useState<Record<string, boolean>>({});
   const expandedDraftsRef = useRef<Record<string, boolean>>({});
@@ -154,11 +157,36 @@ export function WorkspaceSidebar() {
     return () => window.clearTimeout(timer);
   }, [query, searchDrafts]);
 
+  const draftSortTimestamp = useCallback(
+    (item: (typeof drafts)[number]) => {
+      let maxMs = item.lastConversationAt ? Date.parse(item.lastConversationAt) : 0;
+      if (!Number.isFinite(maxMs)) maxMs = 0;
+      const loadedSessions = sessionsByDraft[item.id]?.items;
+      if (loadedSessions?.length) {
+        for (const s of loadedSessions) {
+          const sMs = Date.parse(s.updatedAt);
+          if (Number.isFinite(sMs) && sMs > maxMs) maxMs = sMs;
+        }
+      }
+      if (maxMs > 0) return maxMs;
+      const updatedMs = Date.parse(item.updatedAt);
+      return Number.isFinite(updatedMs) ? updatedMs : 0;
+    },
+    [sessionsByDraft],
+  );
+
   const { pinned, recent } = useMemo(() => {
-    const p = drafts.filter((item) => Boolean(item.pinnedAt));
-    const r = drafts.filter((item) => !item.pinnedAt);
+    const sortByConversationTime = (a: (typeof drafts)[number], b: (typeof drafts)[number]) => {
+      const diff = draftSortTimestamp(a) - draftSortTimestamp(b);
+      if (diff !== 0) return sortOrder === "desc" ? -diff : diff;
+      const uDiff = Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
+      if (uDiff !== 0) return sortOrder === "desc" ? -uDiff : uDiff;
+      return a.id.localeCompare(b.id);
+    };
+    const p = drafts.filter((item) => Boolean(item.pinnedAt)).sort(sortByConversationTime);
+    const r = drafts.filter((item) => !item.pinnedAt).sort(sortByConversationTime);
     return { pinned: p, recent: r };
-  }, [drafts]);
+  }, [draftSortTimestamp, drafts, sortOrder]);
 
   const busy = bridge?.busy ?? false;
 
@@ -274,7 +302,10 @@ export function WorkspaceSidebar() {
     const active = currentDraftId === item.id && pathname.startsWith("/workspace/create");
     const expanded = Boolean(expandedDrafts[item.id]);
     const sessionState = sessionsByDraft[item.id];
-    const draftSessions = sessionState?.items ?? [];
+    const draftSessions = [...(sessionState?.items ?? [])].sort((a, b) => {
+      const diff = Date.parse(a.updatedAt) - Date.parse(b.updatedAt);
+      return sortOrder === "desc" ? -diff : diff;
+    });
     const creatingSession = sessionActionBusy === `new:${item.id}`;
 
     return (
@@ -561,22 +592,46 @@ export function WorkspaceSidebar() {
         <div className={styles.draftsSection}>
           <div className={styles.draftsHead}>
             <span>笔记草稿</span>
-            <label className={styles.draftFilter}>
-              <Search size={12} aria-hidden="true" />
-              <input
-                type="search"
-                aria-label="筛选草稿"
-                placeholder="筛选…"
-                value={query}
-                maxLength={80}
-                onChange={(event) => setQuery(event.target.value)}
-              />
-              {query && (
-                <button type="button" aria-label="清空筛选" onClick={() => setQuery("")}>
-                  <X size={11} aria-hidden="true" />
-                </button>
-              )}
-            </label>
+            <div className={styles.draftsTools}>
+              <button
+                type="button"
+                className={styles.draftSortBtn}
+                data-order={sortOrder}
+                aria-label={
+                  sortOrder === "desc"
+                    ? "按最近对话时间排序：最新在前（点击切换）"
+                    : "按最近对话时间排序：最早在前（点击切换）"
+                }
+                title={
+                  sortOrder === "desc"
+                    ? "按最近对话时间排序：最新在前（点击切换）"
+                    : "按最近对话时间排序：最早在前（点击切换）"
+                }
+                onClick={() => setSortOrder((prev) => (prev === "desc" ? "asc" : "desc"))}
+              >
+                {sortOrder === "desc" ? (
+                  <ClockArrowDown size={13} aria-hidden="true" />
+                ) : (
+                  <ClockArrowUp size={13} aria-hidden="true" />
+                )}
+              </button>
+              <label className={styles.draftFilter}>
+                <Search size={12} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="筛选草稿"
+                  placeholder="筛选…"
+                  value={query}
+                  maxLength={80}
+                  onChange={(event) => setQuery(event.target.value)}
+                />
+                {query && (
+                  <button type="button" aria-label="清空筛选" onClick={() => setQuery("")}>
+                    <X size={11} aria-hidden="true" />
+                  </button>
+                )}
+              </label>
+            </div>
           </div>
 
           <div className={styles.draftsList} role="region" aria-label="最近草稿">
