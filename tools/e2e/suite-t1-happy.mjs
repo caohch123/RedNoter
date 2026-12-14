@@ -1,3 +1,4 @@
+import { unzipSync, strFromU8 } from "fflate";
 import { randomUUID } from "node:crypto";
 import { APP_ORIGIN, VIEWPORTS } from "./lib/env.mjs";
 import { apiFetch, apiJson, createIsolatedContext, registerDisposableUser } from "./lib/auth.mjs";
@@ -25,7 +26,7 @@ import {
 
 export function registerTier1Tests(registry) {
   // =========================================================================
-  // Area A: Workspace Shell, Auth & Dual-Theme Editorial System (5 tests)
+  // Area A: Workspace Shell, Auth & Dual-Theme Editorial System (6 tests)
   // =========================================================================
 
   registry.add({
@@ -65,7 +66,7 @@ export function registerTier1Tests(registry) {
     id: "T1-A2",
     tier: 1,
     area: "Area A: Shell & Theme",
-    title: "Sidebar theme toggle switches Light (#FAF9F5) <-> Dark (#191816) across all 4 workspace routes & persists",
+    title: "Sidebar theme toggle switches Light (#FFFFFF) <-> Dark (#191816) across all 4 workspace routes & persists",
     features: ["F6", "F7"],
     async fn({ newUserContext }) {
       const { page } = await newUserContext({ viewport: VIEWPORTS.desktop });
@@ -218,6 +219,61 @@ export function registerTier1Tests(registry) {
       }
 
       guards.assertNoRuntimeErrors("T1-A5");
+    },
+  });
+
+  registry.add({
+    id: "T1-A6",
+    tier: 1,
+    area: "Area A: Shell & Theme",
+    title: "Welcome animation, white conversation pane and sidebar disclosure",
+    features: ["F6", "F7"],
+    async fn({ newUserContext }) {
+      const { page, user } = await newUserContext({ viewport: { width: 1143, height: 769 } });
+      const name = "周末随笔";
+      const draft = await apiJson(user, "/api/v1/creation/drafts", { method: "POST", body: { name } });
+      assert(draft.ok, "Could not create the draft");
+      await gotoWorkspace(page, "/workspace/create?draft=" + draft.data.id);
+      const button = name => page.getByRole("button", { name, exact: true });
+      const logo = button("播放摘星动画");
+      await logo.waitFor();
+      const gif = logo.locator('img[src$=".gif"]');
+      assertEqual(await gif.count(), 0, "GIF should load on demand");
+      const heading = page.getByRole("heading", { name: "和摘星助手一起写这篇笔记" });
+      const top = (await heading.boundingBox()).y;
+      await logo.press("Enter");
+      await gif.waitFor();
+      await waitFor(() => gif.evaluate(img => img.naturalWidth > 0), 3000);
+      assertEqual((await heading.boundingBox()).y, top, "Animation shifted the composer");
+      await gif.waitFor({ state: "detached", timeout: 5500 });
+      await logo.locator('img[src$=".png"]').waitFor();
+      const pane = page.locator('[data-conversation="true"]');
+      assertEqual(await pane.evaluate(el => getComputedStyle(el).backgroundColor), "rgb(255, 255, 255)", "Pane should be white");
+      const foot = page.locator("#creation-panel-2 footer").last();
+      assertEqual(await foot.evaluate(el => getComputedStyle(el).borderTopWidth), "0px", "Unexpected editor divider");
+
+      const tree = page.getByRole("region", { name: name + " 的对话列表" });
+      const rows = tree.locator('[class*="sessionSelectBtn"]');
+      await rows.first().waitFor();
+      await page.getByTitle(name, { exact: true }).hover();
+      await button("为 " + name + " 新建对话").click();
+      await rows.nth(1).waitFor();
+      const reopen = async () => {
+        await button("收起 " + name + " 的对话列表").click();
+        await button("展开 " + name + " 的对话列表").click();
+        await rows.nth(1).waitFor();
+      };
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await reopen();
+      const delays = await rows.evaluateAll(items => items.map(el => parseFloat(getComputedStyle(el.parentElement).transitionDelay)));
+      assert(delays[1] > delays[0], "Conversations should appear in sequence");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await reopen();
+      assertEqual(await rows.first().evaluate(el => getComputedStyle(el.parentElement).transitionProperty), "none", "Respect reduced motion");
+      const filter = page.getByLabel("筛选草稿", { exact: true });
+      await filter.fill("周末");
+      await button("清空筛选").click();
+      assertEqual(await filter.inputValue(), "", "Draft filter should clear");
     },
   });
 
@@ -478,6 +534,48 @@ export function registerTier1Tests(registry) {
     },
   });
 
+  registry.add({
+    id: "T1-B6",
+    tier: 1,
+    area: "Area B: Topics Tracking",
+    title: "Restore page scrolling after closing a topic and its nested material dialog",
+    features: ["F1", "F2"],
+    async fn({ newUserContext }) {
+      const { page, user } = await newUserContext({ viewport: { width: 1144, height: 768 } });
+      const [note] = buildXhsNoteFixtures();
+      const items = Array.from({ length: 8 }, (_, i) => ({
+        ...note, title: "滚动测试 " + i, noteId: "scroll_" + i,
+        url: "https://www.xiaohongshu.com/explore/66000000000000000000000" + i,
+      }));
+      const result = await apiJson(user, "/api/v1/creation/topics/items/import", { method: "POST", body: { items } });
+      assert(result.ok, "Unable to seed topics");
+      await gotoWorkspace(page, "/workspace/topics");
+      const first = page.locator("main article").first().getByText(/滚动测试/);
+      const detail = page.getByRole("dialog");
+      await first.click();
+      await detail.getByRole("button", { name: "关闭弹窗" }).click();
+      await detail.waitFor({ state: "hidden" });
+      await page.mouse.move(790, 470);
+      await page.mouse.wheel(0, 350);
+      await page.waitForFunction(() => window.scrollY > 0, null, { timeout: 3000 });
+      await page.mouse.wheel(0, -500);
+      await page.waitForFunction(() => window.scrollY === 0, null, { timeout: 3000 });
+
+      await first.click();
+      await detail.getByRole("button", { name: "收藏到素材库" }).click();
+      const nested = page.getByRole("dialog", { name: "收藏到素材库" });
+      await nested.waitFor();
+      await page.keyboard.press("Escape");
+      await nested.waitFor({ state: "hidden" });
+      assert(await detail.isVisible(), "Only the top dialog should close");
+      assertEqual(await page.evaluate(() => getComputedStyle(document.body).overflowY), "hidden", "Keep background locked");
+      await page.keyboard.press("Escape");
+      await detail.waitFor({ state: "hidden" });
+      await page.keyboard.press("PageDown");
+      await page.waitForFunction(() => window.scrollY > 0, null, { timeout: 3000 });
+    },
+  });
+
   // =========================================================================
   // Area C: 「素材库」Materials Library, Uploads, Folders & Tags (6 tests)
   // =========================================================================
@@ -630,7 +728,7 @@ export function registerTier1Tests(registry) {
       await page.getByRole("tab", { name: "文案", exact: true }).click();
       await waitFor(async () => (await page.locator("main").innerText()).includes(`极简标题_${tag}`), 8_000);
 
-      await page.getByRole("button", { name: "防泼水", exact: true }).first().click();
+      await page.getByRole("button", { name: "#防泼水", exact: true }).first().click();
       await waitFor(async () => {
         const txt = await page.locator("main").innerText();
         return txt.includes(`防泼水面料_${tag}`) && !txt.includes(`极简标题_${tag}`);
@@ -939,6 +1037,89 @@ export function registerTier1Tests(registry) {
   });
 
   registry.add({
+    id: "T1-D4",
+    tier: 1,
+    area: "Area D: Creation Bridge",
+    title: "Brief prefill, tab-local composer, scratchpad shortcuts and retry",
+    features: ["F7"],
+    async fn({ newUserContext }) {
+      const { page, user } = await newUserContext({ viewport: { width: 1143, height: 769 } });
+      page.setDefaultTimeout(12000);
+      const prompts = [];
+      await page.route("**/prompt", async route => {
+        const data = route.request().postDataJSON();
+        prompts.push(data);
+        if (prompts.length === 1) return route.fulfill({ status: 503, json: { message: "模拟发送失败" } });
+        return route.fulfill({ status: 200, json: { requestId: data.requestId, status: "queued" } });
+      });
+      const name = "旅行速记与周末的灵感收集计划第一期草稿长名称测试";
+      const draft = await apiJson(user, "/api/v1/creation/drafts", { method: "POST", body: { name } });
+      assert(draft.ok, "Could not create test draft");
+      await gotoWorkspace(page, "/workspace/create?draft=" + draft.data.id);
+      const button = name => page.getByRole("button", { name, exact: true });
+      const input = page.locator('[data-entry="conversation-input"]');
+      const jot = button("灵感速记");
+      const brief = button("按创作 Brief 生成初稿");
+      await jot.waitFor();
+      const row = page.getByTitle(name, { exact: true }).first();
+      await row.hover();
+      await row.locator("[data-overflow]").waitFor();
+      const list = page.locator('[class*="draftsList"]').first();
+      assert(await list.evaluate(el => el.scrollWidth <= el.clientWidth), "Draft list must not scroll sideways");
+      await input.fill("清晨的车站");
+      await jot.click();
+      await input.press("End");
+      await input.press("Enter");
+      await page.keyboard.insertText("第二段");
+      await input.press("Escape");
+      const original = "清晨的车站\n第二段";
+      assertEqual(await input.inputValue(), original, "Enter should add a newline");
+      await brief.click();
+      await page.waitForFunction(() => {
+        const el = document.querySelector('[data-entry="conversation-input"]');
+        return el === document.activeElement && el.value.slice(el.selectionStart, el.selectionEnd) === "【请补写主题】";
+      });
+      await brief.click();
+      await button("AI 生成封面").click();
+      await button("AI 生成封面").click();
+      const text = await input.inputValue();
+      assert(text.startsWith(original), "Existing text must be retained");
+      assertEqual(text.split("【请补写主题】").length, 2, "Brief must not duplicate");
+      assertEqual(text.split("1 张封面图").length, 2, "Cover prompt must not duplicate");
+      await button("调整创作 Brief").click();
+      await button("填入对话框").click();
+      assertEqual(await input.inputValue(), text, "Drawer should insert the same prompt");
+      await page.locator('input[data-entry="pi-file-upload"]').setInputFiles({
+        name: "memo.txt", mimeType: "text/plain", buffer: Buffer.from("memo"),
+      });
+      const attachment = button("取消引用 memo.txt");
+      await attachment.waitFor();
+      await page.reload();
+      await jot.waitFor();
+      await attachment.waitFor();
+      assertEqual(await input.inputValue(), text, "Reload must restore the composer");
+      await button("发送").click();
+      await page.getByText("请先补写主题，再发送。").waitFor();
+      assertEqual(prompts.length, 0, "Prefill and incomplete Brief must not submit");
+      const edited = text.replace("【请补写主题】", "周末出发");
+      await input.fill(edited);
+      await jot.click();
+      await input.press("Control+Enter");
+      await page.locator('[data-entry="pi-retry"]').waitFor();
+      await button("收起").waitFor();
+      assertEqual(await input.inputValue(), edited, "Failure must preserve text");
+      await input.press("Control+Enter");
+      await page.waitForFunction(() => document.querySelector('[data-entry="conversation-input"]')?.value === "");
+      assertEqual(prompts.length, 2, "One request per explicit send");
+      assertEqual(prompts[1].text, edited, "Scratchpad must send original text");
+      assertEqual(prompts[1].workspacePaths[0], "memo.txt", "Attachment lost");
+      assertEqual(prompts[1].kind, "generate", "Brief should use generation safeguards");
+      const saved = await apiJson(user, "/api/v1/creation/drafts/" + draft.data.id);
+      assertEqual(saved.data.data.settings.topic, "", "One-off edits must not change Brief");
+    },
+  });
+
+  registry.add({
     id: "T1-D5",
     tier: 1,
     area: "Area D: Creation Bridge",
@@ -980,7 +1161,7 @@ export function registerTier1Tests(registry) {
   });
 
   // =========================================================================
-  // Area E: Collector Contract, Finalize/Publish & Quality Gate (5 tests)
+  // Area E: Collector Contract, Finalize/Publish & Quality Gate (6 tests)
   // =========================================================================
 
   registry.add({
@@ -1018,7 +1199,7 @@ export function registerTier1Tests(registry) {
     id: "T1-E2",
     tier: 1,
     area: "Area E: Publish & Quality",
-    title: "Edit draft title/body/tags -> Preview -> 保存草稿 -> 进入定稿 -> verify on /workspace/publish (Light & Dark)",
+    title: "Edit draft title/body/tags -> Preview -> 保存版本 -> 进入定稿 -> verify on /workspace/publish (Light & Dark)",
     features: ["F7", "F11"],
     async fn({ newUserContext }) {
       const { page } = await newUserContext({ viewport: VIEWPORTS.desktop });
@@ -1042,14 +1223,14 @@ export function registerTier1Tests(registry) {
       await page.getByRole("button", { name: "稿纸" }).click();
 
       // Save draft (will prompt to name draft if unnamed)
-      await page.getByRole("button", { name: "保存草稿" }).click();
-      const nameDialog = page.locator('dialog[open]').filter({ hasText: /命名并保存草稿/ });
+      await page.getByRole("button", { name: "保存版本" }).click();
+      const nameDialog = page.locator('dialog[open]').filter({ hasText: /命名并保存版本/ });
       if ((await nameDialog.count()) > 0) {
         await nameDialog.locator("input").fill(`闭环草稿_${tag}`);
         await nameDialog.getByRole("button", { name: "命名并保存" }).click();
         await nameDialog.waitFor({ state: "hidden", timeout: 10_000 });
       }
-      await waitFor(async () => (await page.locator("#creation-panel-2").innerText()).includes("已保存"), 10_000);
+      await page.getByText("版本已保存", { exact: true }).waitFor({ timeout: 10_000 });
 
       // Finalize
       await page.getByRole("button", { name: "进入定稿" }).click();
@@ -1064,15 +1245,37 @@ export function registerTier1Tests(registry) {
       await waitFor(async () => (await page.locator("main").innerText()).includes(titleText), 10_000);
 
       await auditEditorialPage(page, { expectedMode: "light", routeLabel: "publish-light" });
-      await page.getByRole("dialog", { name: "扫码发布到小红书" }).getByRole("button", { name: "关闭", exact: true }).click();
+      await page.getByRole("dialog", { name: "扫码发布到小红书" }).getByRole("button", { name: "关闭弹窗", exact: true }).click();
       await page.getByRole("button", { name: "扫码发布", exact: true }).first().waitFor({ state: "visible" });
       await page.getByRole("button", { name: "预览", exact: true }).first().click();
       const previewDlg = page.getByRole("dialog", { name: "笔记成稿预览" });
       await previewDlg.waitFor({ state: "visible", timeout: 8_000 });
       await previewDlg.getByRole("button", { name: "扫码发布" }).click();
-      await page.getByRole("dialog", { name: "扫码发布到小红书" }).getByRole("button", { name: "关闭", exact: true }).click();
+      await page.getByRole("dialog", { name: "扫码发布到小红书" }).getByRole("button", { name: "关闭弹窗", exact: true }).click();
       await toggleThemeSidebar(page);
       await auditEditorialPage(page, { expectedMode: "dark", routeLabel: "publish-dark" });
+      const card = page.locator("main article").first();
+      for (const [width, columns] of [[390, 1], [768, 2], [1143, 3], [1440, 4], [1920, 6]]) {
+        await page.setViewportSize({ width, height: 769 });
+        await page.getByLabel(width < 900 ? "展开边栏" : "收起边栏", { exact: true }).waitFor();
+        await page.waitForFunction(
+          ({ collapsed }) => {
+            const aside = document.querySelector("aside");
+            if (!aside) return true;
+            const w = aside.getBoundingClientRect().width;
+            return collapsed ? w <= 62 : w >= 298;
+          },
+          { collapsed: width < 900 },
+          { timeout: 2000 },
+        );
+        const layout = await card.evaluate((el) => ({
+          columns: getComputedStyle(el.parentElement).gridTemplateColumns.split(" ").length,
+          fits: el.scrollWidth <= el.clientWidth && el.lastElementChild.scrollWidth <= el.clientWidth &&
+            document.documentElement.scrollWidth <= window.innerWidth,
+        }));
+        assertEqual(layout.columns, columns, "Publish grid at " + width);
+        assert(layout.fits, "Publish card overflows at " + width);
+      }
       guards.assertNoRuntimeErrors("T1-E2");
     },
   });
@@ -1161,6 +1364,142 @@ export function registerTier1Tests(registry) {
         }
         guards.assertNoRuntimeErrors(`T1-E5@${label}`);
       }
+    },
+  });
+
+  registry.add({
+    id: "T1-E6",
+    tier: 1,
+    area: "Area E: Publish & Quality",
+    title: "Naming, autosave retry, latest manual version and conflict handling",
+    features: ["F7", "F11"],
+    async fn({ newUserContext }) {
+      const { page, user } = await newUserContext({ viewport: { width: 1143, height: 769 } });
+      page.setDefaultTimeout(10000);
+      await gotoWorkspace(page, "/workspace/create");
+      const title = page.locator('input[data-entry="title"]');
+      const body = page.locator("#creation-panel-2 textarea").first();
+      const dialog = page.locator("dialog[open]");
+      const saved = page.getByText("已自动保存", { exact: true });
+      const drafts = page.getByRole("region", { name: "最近草稿" });
+      const button = (name) => page.getByRole("button", { name, exact: true });
+      const rename = async (name) => {
+        await page.getByTitle("重命名笔记").click();
+        await dialog.locator("input").fill(name);
+        await button("确认改名").click();
+        await drafts.getByText(name, { exact: true }).waitFor();
+        await saved.waitFor();
+      };
+      await title.waitFor();
+      await rename("空稿");
+      const path = "/api/v1/creation/drafts/" + new URL(page.url()).searchParams.get("draft");
+      const read = async () => (await apiJson(user, path)).data;
+      assertEqual((await read()).savedAt, null, "Naming should not create a snapshot");
+      await title.fill("测试笔记");
+      await body.fill("第一稿");
+      await saved.waitFor();
+      await page.reload();
+      await saved.waitFor();
+      assertEqual(await body.inputValue(), "第一稿", "Autosave should persist across reload");
+      await button("进入定稿").click();
+      await dialog.getByText("定稿检查").waitFor();
+      await dialog.getByLabel("关闭", { exact: true }).click();
+      for (const text of ["第一版", "第二版"]) {
+        await body.fill(text);
+        const response = page.waitForResponse((r) => r.url().endsWith(path + "/save") && r.ok());
+        await button("保存版本").click();
+        await response;
+        await saved.waitFor();
+      }
+      await rename("新名字");
+      await page.route("**" + path, (route) => route.request().method() === "PATCH"
+        ? route.fulfill({ status: 503, json: { message: "临时断线" } })
+        : route.continue());
+      await body.fill("网络重试稿");
+      await page.locator("#creation-panel-2 footer [role=status]").filter({ hasText: "保存失败" }).waitFor();
+      await page.unroute("**" + path);
+      await page.locator("#creation-panel-2 footer").getByRole("button", { name: "重试" }).click();
+      await saved.waitFor();
+      assertEqual((await read()).data.body, "网络重试稿", "Retry must save current text");
+      await button("恢复版本").click();
+      await dialog.getByRole("button", { name: "恢复版本" }).click();
+      await dialog.waitFor({ state: "hidden" });
+      await drafts.getByText("空稿", { exact: true }).waitFor();
+      assertEqual(await body.inputValue(), "第二版", "Restore should use the latest manual version");
+      const old = await read();
+      await body.fill("本页编辑");
+      const remote = await apiJson(user, path, {
+        method: "PATCH", body: { revision: old.revision, data: { ...old.data, body: "另一窗口" } },
+      });
+      assert(remote.ok, "Remote edit failed");
+      await dialog.getByText("草稿有更新").waitFor();
+      assertEqual((await read()).data.body, "另一窗口", "Conflict must not overwrite remote changes");
+      await button("载入最新稿").click();
+      await dialog.waitFor({ state: "hidden" });
+      assertEqual(await body.inputValue(), "另一窗口", "Conflict resolution should show latest text");
+    },
+  });
+
+  registry.add({
+    id: "T1-E7",
+    tier: 1,
+    area: "Area E: Publish & Quality",
+    title: "Paginate snapshots, import marks once per owner and download originals without duplicate covers",
+    features: ["F11"],
+    async fn({ newUserContext }) {
+      const { user, page } = await newUserContext({ viewport: VIEWPORTS.desktop });
+      const base = "/api/v1/creation";
+      const request = async (path, body, method = body ? "POST" : "GET") => {
+        const response = await apiJson(user, base + path, { method, body });
+        assert(response.ok, `${path}: ${response.status} ${response.text}`);
+        return response.data;
+      };
+      const draft = await request("/drafts", { name: "发布测试" });
+      const path = "/drafts/" + draft.id;
+      const form = new FormData();
+      const png = createPngBuffer({ width: 640, height: 360 });
+      form.append("cover", new Blob([png], { type: "image/png" }), "test.png");
+      const { coverId } = await request(path + "/cover", form);
+      let revision = draft.revision;
+      let id;
+      for (let i = 1; i <= 21; i++) {
+        const data = { ...draft.data, title: "发布测试" + i, body: "笔记正文", tags: ["出行"], coverId, imageIds: [coverId] };
+        revision = (await request(path, { revision, data }, "PATCH")).revision;
+        id = (await request(path + "/finalizations", { revision })).finalizationId;
+      }
+      const route = "/my/finalizations";
+      const legacy = [{ id, at: new Date().toISOString() }];
+      const other = await registerDisposableUser();
+      const otherImport = await apiJson(other, base + route + "/import-publication", { method: "POST", body: legacy });
+      assertEqual(otherImport.data.handled.length, 0, "Other user must not import this mark");
+      const pack = base + route + "/" + id + "/package";
+      assertEqual((await apiFetch(other, pack)).status, 404, "Other user must not download this package");
+      await request(route + "/import-publication", legacy);
+      const first = await request(route + "?q=出行");
+      assertEqual(first.stats.published, 1, "Published total");
+      assertEqual(first.stats.pending, 20, "Pending total");
+      assertEqual(first.items.length, 20, "First page size");
+      assertEqual(first.items[0].previewUrls.length, 1, "Duplicate cover");
+      await request(route + "/" + id + "/publication", { published: false }, "PATCH");
+      await request(route + "/import-publication", legacy);
+      assertEqual((await request(route)).stats.published, 0, "Old marks must not undo cancellation");
+      const files = unzipSync(new Uint8Array(await (await apiFetch(user, pack)).arrayBuffer()));
+      assertEqual(Object.keys(files).length, 2, "Unexpected ZIP contents");
+      assert(Buffer.from(files["01_封面.png"]).equals(png), "Original image must be unchanged");
+      assertEqual(strFromU8(files["文案.txt"]), "发布测试21\n\n笔记正文\n\n#出行", "Export text");
+      await gotoWorkspace(page, "/workspace/publish");
+      const cards = page.locator("main article");
+      await cards.nth(19).waitFor();
+      await page.getByRole("button", { name: "下一页", exact: true }).click();
+      await page.waitForURL(/page=2/);
+      await page.reload();
+      await cards.first().waitFor();
+      assertEqual(await cards.count(), 1, "Reload restores the last page");
+      await cards.first().getByRole("button", { name: "删除", exact: true }).click();
+      await cards.first().getByRole("button", { name: "确认", exact: true }).click();
+      await cards.nth(19).waitFor();
+      assert(!page.url().includes("page=2"), "Empty last page must be replaced");
+      assertEqual(await page.getByRole("navigation", { name: "分页" }).count(), 0, "Only one page remains");
     },
   });
 }

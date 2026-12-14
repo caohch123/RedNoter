@@ -4,6 +4,8 @@ import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } fro
 import { ArrowUp, Check, ChevronDown, ChevronRight, CircleAlert, Copy, Cpu, FileText, Folder, FolderOpen, GitCompareArrows, Image as ImageIcon, Loader2, Paperclip, PenLine, Plus, RefreshCw, RotateCcw, Send, SlidersHorizontal, Sparkles, Square, Trash2, Upload, Video, X, Zap, ZoomIn } from "lucide-react";
 import { creation, type ParsedXhsNote, type Run } from "@/lib/api/creation";
 import { pi, type PiAskQuestion, type PiFile, type PiFilesResult, type PiMessage, type PiModel, type PiUiAnswer, type PiUiRequest, type PiUploadSkipped, type PiWorkspaceRef } from "@/lib/api/pi";
+import { useCurrentUser } from "@/components/workspace/CurrentUser";
+import { topicPlaceholder, useComposerDraft } from "./composer-draft";
 import { usePiSession } from "./use-pi-session";
 import { Markdown } from "./Markdown";
 import { collapseDiffContext, diffLines, diffTags, parseMediaBatchOutput, parseXhsNoteOutput, type MediaBatch } from "./note-diff";
@@ -663,6 +665,7 @@ function Drawer({ title, open, close, children, className }: { title: string; op
 }
 
 export type PiPanelHandle = {
+  prefill: (prompt: string, generate?: boolean) => void;
   generate: () => void;
   send: (text: string) => void;
   focus: () => void;
@@ -683,6 +686,7 @@ type Props = {
   leftToggle?: ReactNode;
   headerActions?: ReactNode;
   onRename: () => void;
+  onFillBrief: () => void;
   onOpenBrief?: () => void;
   briefMode?: "original" | "rewrite";
   briefOpen?: boolean;
@@ -718,23 +722,70 @@ function normalizeFilesResult(result: PiFilesResult | null | undefined): PiFiles
   };
 }
 
-export function PiPanel({
+function WelcomeLogo() {
+  const [playing, setPlaying] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+
+  return (
+    <button
+      type="button"
+      className={styles.emptyHero}
+      aria-label="播放摘星动画"
+      title="播放摘星动画"
+      onClick={() => setPlaying(true)}
+    >
+      {playing ? (
+        <>
+          {/* Fade out the GIF's warm paper background on both themes. */}
+          <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
+            <filter id="berry-paper" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
+              <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 -6 -3 8.4 0" />
+            </filter>
+          </svg>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/brand-draw.gif"
+            alt=""
+            width={120}
+            height={68}
+            style={{ filter: "url(#berry-paper)" }}
+            onLoad={() => {
+              // One cycle of the supplied animation, 30 frames at 10 fps.
+              timer.current = window.setTimeout(() => setPlaying(false), 3000);
+            }}
+            onError={() => setPlaying(false)}
+          />
+        </>
+      ) : <BerryStarburst size={78} />}
+    </button>
+  );
+}
+
+export function PiPanel(props: Props) {
+  const session = usePiSession(props.draftId, props.enabled);
+  const user = useCurrentUser();
+  const id = session.state?.sessionId;
+  const storageKey = user && id ? `star:composer:${user.id}:${props.draftId}:${id}` : "";
+  return <SessionPanel key={storageKey} {...props} session={session} storageKey={storageKey} />;
+}
+
+function SessionPanel({
+  session, storageKey, onFillBrief,
   draftId, revision, dirty, currentNote, currentCoverId, currentImageIds, currentVideoId, name, enabled, leftToggle, headerActions,
   onRename, onOpenBrief, briefMode, briefOpen, briefPinned, onToggleBrief, runs, onApply, onUndo, onInspectCandidate, onAdoptMedia, onResumeMedia, onRefreshRuns, onSyncXhsReference, syncedXhsNoteId, onWorkspaceMutated, onStatusChange, onSync, generateImagePrompt, generateVideoPrompt, handleRef,
-}: Props) {
-  const session = usePiSession(draftId, enabled);
+}: Props & { session: ReturnType<typeof usePiSession>; storageKey: string }) {
   const { preferences } = useUserPreferences();
   const enabledQuickCommands = preferences.create.chat.quickCommands.filter((item) => item.enabled);
   const enabledStarterChips = preferences.create.chat.starterChips.filter((item) => item.enabled);
-  const [text, setText] = useState("");
+  const { text, generate, workspaceRefs, setWorkspaceRefs, setText, clearSent, validateRefs } = useComposerDraft(storageKey);
+  const [jotting, setJotting] = useState(false);
   const [drawer, setDrawer] = useState<"files" | null>(null);
   const [modelMenuOpen, setModelMenuOpen] = useState(false);
   const [thinkingMenuOpen, setThinkingMenuOpen] = useState(false);
   const [filesInfo, setFilesInfo] = useState<PiFilesResult>({ files: [], directories: [], totalBytes: 0, maxBytes: MAX_WORKSPACE_BYTES });
   const [copied, setCopied] = useState<number | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  const [refs, setRefs] = useState<{ fileId: string; name: string; version: number }[]>([]);
-  const [workspaceRefs, setWorkspaceRefs] = useState<PiWorkspaceRef[]>([]);
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(() => new Set(["references"]));
   const [dragging, setDragging] = useState(false);
   const [pendingConflict, setPendingConflict] = useState<PreparedUpload | null>(null);
@@ -856,9 +907,8 @@ export function PiPanel({
         target = synced;
       }
       setRetry(null);
-      const res = await session.send(value.trim(), mode, {
+      const res = await session.send(value, mode, {
         revision: target,
-        workspace: refs.map((ref) => ref.fileId),
         workspacePaths: workspaceRefs.map((ref) => ref.path),
         kind,
         requestId: reuseRequestId,
@@ -882,7 +932,7 @@ export function PiPanel({
       sendingRef.current = false;
       setSending(false);
     }
-  }, [session, piReady, piReadinessReason, revision, refs, workspaceRefs, onSync, onRefreshRuns]);
+  }, [session, piReady, piReadinessReason, revision, workspaceRefs, onSync, onRefreshRuns]);
 
   const piBusy = Boolean(sending || session.state?.busy || session.streaming);
   const hasPendingUi = session.uiRequests.length > 0;
@@ -901,9 +951,42 @@ export function PiPanel({
     return normalized;
   }, [draftId]);
 
+  const focusComposer = useCallback(() => {
+    requestAnimationFrame(() => {
+      const el = input.current;
+      if (!el) return;
+      el.focus();
+      const index = el.value.indexOf(topicPlaceholder);
+      const start = index < 0 ? el.value.length : index;
+      el.setSelectionRange(start, index < 0 ? start : start + topicPlaceholder.length);
+      if (index < 0) el.scrollTop = el.scrollHeight;
+      else {
+        // Measure soft-wrapped lines as well as explicit line breaks.
+        const mirror = el.cloneNode() as HTMLTextAreaElement;
+        mirror.style.cssText = `position:absolute;visibility:hidden;width:${el.offsetWidth}px;height:0;min-height:0`;
+        mirror.value = el.value.slice(0, index);
+        el.after(mirror);
+        el.scrollTop = Math.max(0, mirror.scrollHeight - el.clientHeight / 2);
+        mirror.remove();
+      }
+    });
+  }, []);
+
+  const fillPromptToInput = useCallback((prompt: string, asBrief = false) => {
+    const duplicate = (`\n\n${text}\n\n`).includes(`\n\n${prompt}\n\n`);
+    const next = duplicate ? text : text ? `${text}\n\n${prompt}` : prompt;
+    if (next.length > 20000) {
+      setNotice("追加后超过 20000 字，请先精简输入内容。");
+      return;
+    }
+    setText(next, generate || asBrief);
+    focusComposer();
+  }, [text, setText, generate, focusComposer]);
+
   const { refresh: refreshPiSession } = session;
   useEffect(() => {
     if (handleRef) handleRef.current = {
+      prefill: fillPromptToInput,
       generate: () => {
         if (!piReady) {
           setNotice(piReadinessReason ?? "写作助手尚未就绪，请稍候再试。");
@@ -934,7 +1017,8 @@ export function PiPanel({
       refreshFiles: () => { void loadFiles().catch(() => undefined); },
       refreshSession: () => refreshPiSession(),
     };
-  }, [handleRef, fire, loadFiles, refreshPiSession, piReady, piReadinessReason, session.state?.busy, session.streaming, session.uiRequests.length]);
+    return () => { if (handleRef) handleRef.current = null; };
+  }, [handleRef, fillPromptToInput, fire, loadFiles, refreshPiSession, piReady, piReadinessReason, session.state?.busy, session.streaming, session.uiRequests.length]);
 
   useEffect(() => {
     if (session.status !== "ready" || !session.state?.sessionId) return;
@@ -1152,10 +1236,14 @@ export function PiPanel({
   useEffect(() => {
     let cancelled = false;
     void pi.files(draftId).then((result) => {
-      if (!cancelled) setFilesInfo(normalizeFilesResult(result));
+      if (!cancelled) {
+        const files = normalizeFilesResult(result);
+        setFilesInfo(files);
+        validateRefs(files);
+      }
     }).catch(() => undefined);
     return () => { cancelled = true; };
-  }, [draftId]);
+  }, [draftId, validateRefs]);
 
   useEffect(() => () => {
     uploadAbort.current?.abort();
@@ -1208,23 +1296,18 @@ export function PiPanel({
 
   const submit = async (mode: "send" | "steer" | "followUp") => {
     if (collectingUpload.current || uploadAbort.current || pendingConflict) return;
-    const value = text.trim();
-    if (!value) return;
-    // 连点发送时只放一次请求进去：同一个输入不该产生两轮对话。
-    const sent = await fire(value, mode, "chat");
-    if (sent) { setText(""); setRefs([]); setWorkspaceRefs([]); }
+    if (!text.trim()) return;
+    if (generate && (text.includes(topicPlaceholder) || /^主题：[ \t]*$/m.test(text))) {
+      setNotice("请先补写主题，再发送。");
+      focusComposer();
+      return;
+    }
+    const sent = await fire(text, mode, generate ? "generate" : "chat");
+    if (sent) {
+      clearSent();
+      setJotting(false);
+    }
   };
-
-  const fillPromptToInput = useCallback((prompt: string) => {
-    setText(prompt);
-    requestAnimationFrame(() => {
-      const el = input.current;
-      if (!el) return;
-      el.focus();
-      const len = prompt.length;
-      el.setSelectionRange(len, len);
-    });
-  }, []);
 
   const fallbackModel = useMemo(() => (
     session.models.find((m) => m.provider === "deepseek" && m.id === "deepseek-v4-pro")
@@ -1454,7 +1537,8 @@ export function PiPanel({
   const isLiveTurn = Boolean(sending || (sessionBusy && !hasUiRequest) || session.streaming || session.retryInfo
     || timeline.orphanTools.some((tool) => tool.status === "running"));
   const isTurnActive = Boolean(isLiveTurn || hasUiRequest);
-  const showCenteredEmpty = enabled && session.status === "ready" && !hasMessages && !isTurnActive;
+  const showCenteredEmpty = Boolean(storageKey) && enabled && session.status === "ready" && !hasMessages && !isTurnActive;
+  const expanded = showCenteredEmpty && jotting;
   const showLiveAssistant = (isLiveTurn && !hasUiRequest) || timeline.orphanArtifacts.length > 0;
   const imagePromptText = generateImagePrompt || "请结合当前笔记内容，为这篇小红书笔记生成配图。";
   const videoPromptText = generateVideoPrompt || "请结合当前笔记内容，为这篇小红书笔记生成一条 5 秒竖屏短视频。";
@@ -1476,7 +1560,7 @@ export function PiPanel({
         })}
       </div> : null}
 
-      {showCenteredEmpty && (
+      {showCenteredEmpty && !jotting && (
         <div className={styles.emptyChips} role="group" aria-label="快速起步">
           {enabledStarterChips.map((item) => (
             <button key={item.id} type="button" data-tone={item.tone} disabled={sending} onClick={() => fillPromptToInput(item.prompt)}>{item.label}</button>
@@ -1513,8 +1597,12 @@ export function PiPanel({
         {uploading.currentPath && <small className={styles.muted}>{uploading.currentPath}</small>}
       </div>}
 
-      <div className={styles.composer} data-centered={showCenteredEmpty ? "true" : undefined}>
-        {(refs.length > 0 || workspaceRefs.length > 0) && <div className={styles.queue}>
+      <div className={styles.composer} data-jotting={expanded || undefined} data-centered={showCenteredEmpty ? "true" : undefined}>
+        {expanded && <div className={styles.jotHeader}>
+          <strong><PenLine size={15} />灵感速记</strong>
+          <button type="button" onClick={() => { setJotting(false); focusComposer(); }}>收起</button>
+        </div>}
+        {workspaceRefs.length > 0 && <div className={styles.queue}>
           {workspaceRefs.map((ref) => {
             const showThumb = ref.kind !== "dir" && isImagePath(ref.path) && !failedQueueThumbs.has(ref.path);
             const fileName = ref.path.split("/").pop() || ref.path;
@@ -1549,12 +1637,10 @@ export function PiPanel({
               </span>
             );
           })}
-          {refs.map((ref) => <span key={ref.fileId} data-kind="ref">{ref.name} · v{ref.version}
-            <button type="button" aria-label={`取消引用 ${ref.name}`} onClick={() => setRefs((items) => items.filter((item) => item.fileId !== ref.fileId))}><X size={11} /></button>
-          </span>)}
         </div>}
-        <textarea ref={input} value={text} rows={showCenteredEmpty ? 3 : 2} maxLength={20000} data-entry="conversation-input"
-          aria-label="输入创作想法"
+        <textarea ref={input} value={text} rows={generate ? Math.min(7, Math.max(3, text.split("\n").length)) : showCenteredEmpty ? 3 : 2} maxLength={20000} data-entry="conversation-input"
+          aria-label="输入创作想法" readOnly={!storageKey}
+          placeholder={expanded ? "随手记下想法，按回车换行…" : undefined}
           onChange={(event) => setText(event.target.value)}
           onPaste={(event) => {
             const media = collectPastedMedia(event.clipboardData);
@@ -1567,7 +1653,13 @@ export function PiPanel({
             void handleCollected(media);
           }}
           onKeyDown={(event) => {
-            if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+            if (event.nativeEvent.isComposing || event.keyCode === 229) return;
+            if (expanded && event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setJotting(false);
+            }
+            if (event.key === "Enter" && !event.shiftKey && (!jotting || event.ctrlKey || event.metaKey)) {
               event.preventDefault();
               void submit(busy ? "followUp" : "send");
             }
@@ -1702,7 +1794,7 @@ export function PiPanel({
                 <button type="button" className={shell.tonal} disabled={!text.trim() || sending} onClick={() => void submit("followUp")}><Send size={13} />追加</button>
                 <button type="button" className={styles.stopCircleBtn} title="停止生成" aria-label="停止" onClick={() => void session.stop()}><Square size={12} /></button>
               </>
-              : <button type="button" className={styles.sendBtn} title="Enter 发送 · Shift+Enter 换行" aria-label="发送" disabled={!text.trim() || sending || Boolean(uploading || pendingConflict) || session.status !== "ready"} onClick={() => void submit("send")}><ArrowUp size={16} aria-hidden="true" /></button>}
+              : <button type="button" className={styles.sendBtn} title={expanded ? "Ctrl / ⌘ + Enter 发送 · Enter 换行" : "Enter 发送 · Shift+Enter 换行"} aria-label="发送" disabled={!text.trim() || sending || Boolean(uploading || pendingConflict) || session.status !== "ready"} onClick={() => void submit("send")}><ArrowUp size={16} aria-hidden="true" /></button>}
           </div>
         </div>
       </div>
@@ -1797,24 +1889,55 @@ export function PiPanel({
       {!enabled && <div className={styles.empty}><p>写作模型尚未配置，联系管理员配置后即可开始对话创作。</p></div>}
       {showCenteredEmpty && (
         <div className={styles.empty}>
-          <div className={styles.emptyHero}>
-            <BerryStarburst size={78} />
-          </div>
-          <h3 className={styles.emptyTitle}>和摘星助手一起写这篇笔记</h3>
-          <p className={styles.emptySub}>说出你的灵感、核心卖点或从素材库引用笔记，我会在关键节点与你对齐，同步产出文案与 3:4 配图卡片。</p>
+          {!expanded && <>
+            <WelcomeLogo />
+            <h3 className={styles.emptyTitle}>和摘星助手一起写这篇笔记</h3>
+            <p className={styles.emptySub}>说出你的灵感、核心卖点，或从素材库引用笔记。我会和你一起完善文案，生成配图前先确认画面比例。</p>
+          </>}
 
           {composerNode}
 
-          <div className={styles.emptyActions}>
+          {!expanded && <div className={styles.emptyActions}>
             <button
               type="button"
               className={styles.emptyPrimaryBtn}
               title="按创作 Brief 生成初稿"
               aria-label="按创作 Brief 生成初稿"
               disabled={sending || sessionBusy}
-              onClick={() => void fire("按当前创作设置生成一篇完整笔记。", "send", "generate")}
+              onClick={onFillBrief}
             >
-              <Sparkles size={14} aria-hidden="true" />
+              <svg width="18" height="18" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                <path
+                  fillRule="evenodd"
+                  clipRule="evenodd"
+                  d="M34 6 C35 23.5 36.2 27.5 55 30 C36.2 32.5 35 36.5 34 58 C33 36.5 31.8 32.5 13 30 C31.8 27.5 33 23.5 34 6 Z M36.8 28.2 L32.2 32.8 L31.2 31.8 L35.8 27.2 Z"
+                  fill="currentColor"
+                />
+                <path
+                  d="M49 11.5 V22.5 M43.5 17 H54.5"
+                  stroke="currentColor"
+                  strokeWidth="3.2"
+                  strokeLinecap="butt"
+                />
+                <path
+                  d="M14.4 45.0 A4.8 4.8 0 1 1 16.0 46.6"
+                  stroke="currentColor"
+                  strokeWidth="2.8"
+                  strokeLinecap="butt"
+                />
+                <path
+                  d="M29 18.5 C16.5 21.5 7 30 9.2 38 C10 40.8 11.8 42.4 13.5 43.1 M24.2 42.6 C27.2 42.1 29.8 41.3 32 40.3 M37.2 17.5 C39.5 17.1 41.6 16.9 43.2 16.9 M53.8 18.5 C58.5 21 58.2 25.6 53.5 28.8"
+                  stroke="currentColor"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+                <path
+                  d="M17.5 22.8 L24.5 19.6"
+                  stroke="currentColor"
+                  strokeWidth="3.2"
+                  strokeLinecap="round"
+                />
+              </svg>
               <span className={styles.emptyActionLabel}>按创作 Brief 生成初稿</span>
             </button>
             {onOpenBrief && (
@@ -1832,14 +1955,14 @@ export function PiPanel({
             <button
               type="button"
               className={shell.quiet}
-              title="直接输入想法"
-              aria-label="直接输入想法"
-              onClick={() => input.current?.focus()}
+              title="灵感速记"
+              aria-label="灵感速记"
+              onClick={() => { setJotting(true); focusComposer(); }}
             >
               <PenLine size={14} aria-hidden="true" />
-              <span className={styles.emptyActionLabel}>直接输入想法</span>
+              <span className={styles.emptyActionLabel}>灵感速记</span>
             </button>
-          </div>
+          </div>}
         </div>
       )}
 
@@ -1877,9 +2000,6 @@ export function PiPanel({
           && (session.state?.model?.provider !== fallbackModel.provider || session.state?.model?.id !== fallbackModel.id),
         );
         return <article className={styles.assistant} key={index}>
-          <div className={styles.assistantGlyph} aria-hidden="true">
-            <BerryStarburst size={22} />
-          </div>
           <div className={styles.assistantBody}>
             {summary && <ThoughtSummary summary={summary} />}
             {body && <Markdown text={body} />}
@@ -1926,9 +2046,6 @@ export function PiPanel({
       })}
 
       {showLiveAssistant && <article className={styles.assistant}>
-        <div className={styles.assistantGlyph} aria-hidden="true">
-          <BerryStarburst size={22} />
-        </div>
         <div className={styles.assistantBody}>
           {session.retryInfo
             ? <p className={styles.working}><Loader2 size={14} className={styles.spin} />模型高峰拥堵，正在自动重试（第 {session.retryInfo.attempt}/{session.retryInfo.maxAttempts} 次）…</p>
@@ -1950,10 +2067,9 @@ export function PiPanel({
           setNotice(null);
           setRetry(null);
           void fire(payload.value, payload.mode, payload.kind, payload.requestId).then((sent) => {
-            if (sent && text.trim() === payload.value) {
-              setText("");
-              setRefs([]);
-              setWorkspaceRefs([]);
+            if (sent && text === payload.value) {
+              clearSent();
+              setJotting(false);
             }
           });
         }}>{retry.requestId ? "原样重试" : "重新发送"}</button>}

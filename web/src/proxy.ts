@@ -12,8 +12,8 @@ export async function proxy(request: NextRequest) {
   const { pathname, search } = request.nextUrl;
   const hasSession = request.cookies.has(SESSION_COOKIE);
 
-  if (pathname === "/api/v1/creation/admin/models" || pathname.startsWith("/api/v1/creation/admin/models/")) {
-    return NextResponse.json({ code: "NOT_FOUND", message: "请在工作台管理后台管理模型" }, { status: 404 });
+  if (pathname.startsWith("/api/v1/creation/admin")) {
+    return NextResponse.json({ code: "NOT_FOUND", message: "请在工作台管理后台管理配置" }, { status: 404 });
   }
 
   if (pathname.startsWith("/workspace") && !hasSession) {
@@ -40,5 +40,5 @@ export async function proxy(request: NextRequest) {
 }
 
 export const config = {
-  matcher: ["/workspace/:path*", "/api/v1/creation/admin/models/:path*"],
+  matcher: ["/workspace/:path*", "/api/v1/creation/admin/:path*"],
 };

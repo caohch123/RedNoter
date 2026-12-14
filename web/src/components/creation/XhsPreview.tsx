@@ -16,7 +16,6 @@ export function XhsPreview({ data }: { data: Data }) {
 
   const index = slides.length ? Math.min(slideIndex, slides.length - 1) : 0;
   const activeId = slides[index] ?? null;
-  const bodyCharCount = Array.from(data.body).length;
 
   useEffect(() => {
     if (!zoomed) return;
@@ -101,9 +100,6 @@ export function XhsPreview({ data }: { data: Data }) {
               ))}
             </div>
           )}
-          <div className={styles.xhsMeta}>
-            共 {slides.length} 张图片 · 正文 {bodyCharCount} 字 · {data.tags.length} 个话题标签
-          </div>
         </div>
 
         <footer className={styles.xhsBar} aria-hidden="true">

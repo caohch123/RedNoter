@@ -42,7 +42,7 @@ export async function auditEditorialPage(
           if (c && c.a > 0.85) return c;
           cur = cur.parentElement;
         }
-        return mode === "dark" ? { r: 25, g: 24, b: 22, a: 1 } : { r: 250, g: 249, b: 245, a: 1 };
+        return mode === "dark" ? { r: 25, g: 24, b: 22, a: 1 } : { r: 255, g: 255, b: 255, a: 1 };
       };
 
       const luminance = ({ r, g, b }) => {
@@ -91,9 +91,8 @@ export async function auditEditorialPage(
       const stageEl = document.querySelector('[class*="stage"]');
       const mainEl = document.querySelector("main");
 
-      const expectedShellKey = mode === "dark" ? "25,24,22" : "250,249,245";
+      const expectedShellKey = mode === "dark" ? "25,24,22" : "255,255,255";
       const validDarkMains = new Set(["25,24,22", "29,28,25", "35,34,31", "32,31,28"]);
-      const validLightMains = new Set(["250,249,245", "253,252,250", "255,255,255", "243,241,234"]);
 
       if (shellEl && isVisible(shellEl)) {
         const bg = effectiveBg(shellEl);
@@ -108,8 +107,8 @@ export async function auditEditorialPage(
           violations.push(`.stage has forbidden background rgb(${key})`);
         } else if (mode === "dark" && !validDarkMains.has(key)) {
           violations.push(`.stage dark background expected #191816/#1d1c19, got rgb(${key})`);
-        } else if (mode === "light" && !validLightMains.has(key)) {
-          violations.push(`.stage light background expected Warm Cotton Paper, got rgb(${key})`);
+        } else if (mode === "light" && key !== expectedShellKey) {
+          violations.push(`.stage light background expected white, got rgb(${key})`);
         }
       }
       if (mainEl && isVisible(mainEl)) {
@@ -119,8 +118,8 @@ export async function auditEditorialPage(
           violations.push(`<main> has forbidden background rgb(${key})`);
         } else if (mode === "dark" && !validDarkMains.has(key)) {
           violations.push(`<main> dark background expected Charcoal, got rgb(${key})`);
-        } else if (mode === "light" && !validLightMains.has(key)) {
-          violations.push(`<main> light background expected Cotton Paper, got rgb(${key})`);
+        } else if (mode === "light" && key !== expectedShellKey) {
+          violations.push(`<main> light background expected white, got rgb(${key})`);
         }
       }
 

@@ -1,3 +1,4 @@
+import { orderedImages, publishPackage } from "./publish-package.js";
 import { registerIdentityRoutes, resolveWorkspaceIdentity, requireOperationsIdentity } from "./auth.js";
 import { registerCreditRoutes, reserveCredits, settleRunCredits, releaseDraftCredits } from "./credits.js";
 import { registerOperationsRoutes } from "./operations.js";
@@ -26,7 +27,9 @@ import { applyBriefDefaultsToDraft, loadUserPreferences, resetPreferencesSection
 import { ApiError, conflict, invalid, mapMultipartUploadError, missing, sendMedia } from "./http-helpers.js";
 import { registerTopicRoutes } from "./routes/topics.js";
 import { registerMaterialRoutes } from "./routes/materials.js";
+import { registerMobileHandoffRoutes } from "./routes/mobile-handoff.js";
 import { registerCreationBridgeRoutes } from "./material-bridge.js";
+import { cancelActiveHandoffForFinalization, cancelActiveHandoffRemoteIfNeeded } from "./mobile-handoff.js";
 import { isTrustedExtensionOrigin } from "./extension-capture.js";
 
 const requestIdConflict = () => new ApiError(409, "REQUEST_ID_CONFLICT", "请求编号已用于不同内容，请重新提交");
@@ -199,6 +202,7 @@ registerOperationsRoutes(api, { requireAdmin: requireOperationsIdentity });
 registerPiGateway(api, { owner });
 registerTopicRoutes(api, { owner });
 registerMaterialRoutes(api, { owner });
+registerMobileHandoffRoutes(api, { owner, requireAdmin: admin });
 registerCreationBridgeRoutes(api, { owner });
 api.get(`${prefix}/config`, async (req) => {
   const { id: userId, role } = await resolveWorkspaceIdentity(req);
@@ -847,33 +851,105 @@ api.get(`${prefix}/finalizations/:id/images/:imageId`, async (req, reply) => {
   if (!image) throw missing();
   return sendMedia(reply, image, req.headers.range);
 });
+const draftSummary = { select: { name: true, deletedAt: true } } as const;
+function publishView(item: Finalization & { draft: { name: string | null; deletedAt: Date | null } }) {
+  const base = `/api${prefix}/my/finalizations/${item.id}`;
+  return {
+    ...finalView(item),
+    createdAt: item.finalizedAt.toISOString(), publishedAt: item.publishedAt,
+    draftName: item.draft.name, draftDeleted: Boolean(item.draft.deletedAt),
+    coverUrl: item.coverId ? `${base}/cover` : null,
+    videoUrl: item.videoId ? `${base}/video` : null,
+    imageUrls: item.imageIds.map(id => `${base}/images/${id}`),
+    previewUrls: orderedImages(item).map(id => id === item.coverId ? `${base}/cover` : `${base}/images/${id}`),
+  };
+}
+
 api.get(`${prefix}/my/finalizations`, async (req) => {
   const ownerId = await owner(req);
-  const items = await db.finalization.findMany({
-    where: { ownerId },
-    orderBy: { finalizedAt: "desc" },
-    take: 100,
-  });
-  const draftIds = [...new Set(items.map((item) => item.draftId))];
-  const drafts = draftIds.length
-    ? await db.draft.findMany({ where: { id: { in: draftIds }, ownerId }, select: { id: true, name: true, deletedAt: true } })
-    : [];
-  const draftMap = new Map(drafts.map((d) => [d.id, d]));
-  return {
-    items: items.map((item) => {
-      const linked = draftMap.get(item.draftId);
-      return {
-        ...finalView(item),
-        createdAt: item.finalizedAt.toISOString(),
-        draftName: linked?.name ?? null,
-        draftDeleted: !linked || Boolean(linked.deletedAt),
-        coverUrl: item.coverId ? `/api${prefix}/my/finalizations/${item.id}/cover` : null,
-        videoUrl: item.videoId ? `/api${prefix}/my/finalizations/${item.id}/video` : null,
-        imageUrls: item.imageIds.map((imageId) => `/api${prefix}/my/finalizations/${item.id}/images/${imageId}`),
-      };
-    }),
-  };
+  const { page, limit, q, status } = z.object({
+    page: z.coerce.number().int().min(1).max(1000000).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    q: z.string().trim().max(200).default(""),
+    status: z.enum(["all", "pending", "published"]).default("all"),
+  }).parse(req.query);
+  const search = q ? Prisma.sql`AND (
+    strpos(lower(f.title), lower(${q})) > 0 OR strpos(lower(f.body), lower(${q})) > 0
+    OR strpos(lower(d.name), lower(${q})) > 0
+    OR EXISTS (SELECT 1 FROM unnest(f.tags) tag WHERE strpos(lower(tag), lower(${q})) > 0)
+  )` : Prisma.empty;
+  const scope = Prisma.sql`FROM "Finalization" f JOIN "Draft" d ON d.id=f."draftId"
+    WHERE f."ownerId"=${ownerId} AND d."ownerId"=${ownerId} ${search}`;
+  const filter = status === "all" ? Prisma.empty : status === "pending"
+    ? Prisma.sql`AND f."publishedAt" IS NULL` : Prisma.sql`AND f."publishedAt" IS NOT NULL`;
+  return db.$transaction(async tx => {
+    const [counts] = await tx.$queryRaw<{ total: number; published: number }[]>`
+      SELECT count(*)::int AS total, count(f."publishedAt")::int AS published ${scope}`;
+    const stats = { ...counts, pending: counts.total - counts.published };
+    const ids = await tx.$queryRaw<{ id: string }[]>`SELECT f.id ${scope} ${filter}
+      ORDER BY f."finalizedAt" DESC, f.position DESC LIMIT ${limit} OFFSET ${(page - 1) * limit}`;
+    const items = await tx.finalization.findMany({
+      where: { ownerId, id: { in: ids.map(row => row.id) } }, include: { draft: draftSummary },
+      orderBy: [{ finalizedAt: "desc" }, { position: "desc" }],
+    });
+    return { items: items.map(publishView), stats, total: status === "all" ? stats.total : stats[status] };
+  }, { isolationLevel: "RepeatableRead" });
 });
+
+api.get(`${prefix}/my/finalizations/:id`, async req => {
+  const item = await db.finalization.findFirst({
+    where: { ownerId: await owner(req), id: pathId(req) }, include: { draft: draftSummary },
+  });
+  if (!item) throw missing();
+  return publishView(item);
+});
+
+api.patch(`${prefix}/my/finalizations/:id/publication`, async req => {
+  const { published } = z.object({ published: z.boolean() }).parse(req.body);
+  const ownerId = await owner(req);
+  const finalizationId = pathId(req);
+  const now = new Date();
+  if (published) {
+    await cancelActiveHandoffRemoteIfNeeded(ownerId, finalizationId, now);
+  }
+  return db.$transaction(async (tx) => {
+    const [item] = await tx.finalization.updateManyAndReturn({
+      where: { ownerId, id: finalizationId },
+      data: { publishedAt: published ? now : null, publicationUpdatedAt: now },
+      select: { publishedAt: true },
+    });
+    if (!item) throw missing();
+    if (published) {
+      await cancelActiveHandoffForFinalization(tx, finalizationId, now);
+    }
+    return item;
+  });
+});
+
+api.post(`${prefix}/my/finalizations/import-publication`, async req => {
+  const ownerId = await owner(req);
+  const entries = z.array(z.object({ id: z.uuid(), at: z.iso.datetime() })).max(100).parse(req.body);
+  const owned = await db.finalization.findMany({
+    where: { ownerId, id: { in: entries.map(e => e.id) } }, select: { id: true },
+  });
+  // A null publicationUpdatedAt means no account-level decision has ever been made.
+  const ids = new Set(owned.map(row => row.id));
+  await db.$transaction(entries.filter(e => ids.has(e.id)).map(e => db.finalization.updateMany({
+    where: { ownerId, id: e.id, publicationUpdatedAt: null },
+    data: { publishedAt: new Date(e.at), publicationUpdatedAt: new Date() },
+  })));
+  return { handled: [...ids] };
+});
+
+api.get(`${prefix}/my/finalizations/:id/package`, async (req, reply) => {
+  const item = await db.finalization.findFirst({ where: { ownerId: await owner(req), id: pathId(req) } });
+  if (!item) throw missing();
+  const { filename, bytes } = await publishPackage(item);
+  return reply.type("application/zip").header("Cache-Control", "private, no-store")
+    .header("Content-Disposition", `attachment; filename="note.zip"; filename*=UTF-8''${encodeURIComponent(filename).replace(/'/g, "%27")}`)
+    .send(bytes);
+});
+
 api.get(`${prefix}/my/finalizations/:id/cover`, async (req, reply) => {
   const ownerId = await owner(req);
   const final = await db.finalization.findFirst({ where: { id: pathId(req), ownerId }, include: { cover: true } });

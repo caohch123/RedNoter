@@ -1,6 +1,7 @@
 "use client";
 
 import { FolderPlus, Link2, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
+import { changeFilters, Pagination, PAGE_SIZE } from "@/components/workspace/editorial/Pagination";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -177,10 +178,11 @@ function TopicsPage() {
   const [categories, setCategories] = useState<TopicCategory[]>([]);
   const [folders, setFolders] = useState<MaterialFolder[]>([]);
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const [categoryId, setCategoryId] = useState("");
-  const [query, setQuery] = useState("");
-  const [sort, setSort] = useState<TopicSort>("latest");
-  const [selected, setSelected] = useState<string[]>([]);
+  const category = params.get("category");
+  const categoryId = category && /^[\da-f-]{36}$/i.test(category) ? category : "";
+  const query = params.get("q") ?? "";
+  const order = params.get("sort");
+  const sort: TopicSort = order === "heat" || order === "likes" ? order : "latest";
   const [detail, setDetail] = useState<TopicItem | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(() => params.get("extension") === "1" ? { type: "extension" } : null);
   const [error, setError] = useState("");
@@ -190,10 +192,11 @@ function TopicsPage() {
   const lastFocusRefresh = useRef(0);
   const { toasts, pushToast, dismissToast } = useEditorialToast();
   const load = useCallback(
-    (cursor?: string) => topicsApi.listItems({ categoryId, q: query, sort, status: "active", cursor }),
+    (page: number) => topicsApi.listItems({ categoryId, q: query, sort, status: "active", page, limit: PAGE_SIZE }),
     [categoryId, query, sort],
   );
   const list = useLibraryList(load);
+  const { selected, setSelected } = list;
   const refreshItems = list.refresh;
 
   const loadBoard = useCallback(async () => {
@@ -280,14 +283,13 @@ function TopicsPage() {
   }
 
   function viewCategory(id: string) {
-    setCategoryId(id);
+    changeFilters({ category: id });
     setSelected([]);
   }
 
   function resetFilters() {
-    viewCategory("");
-    setQuery("");
-    setSort("latest");
+    changeFilters({ category: "", q: "", sort: "", page: "" });
+    setSelected([]);
   }
 
   async function startRewriteDraft(item: TopicItem) {
@@ -347,15 +349,15 @@ function TopicsPage() {
       <div className={styles.sectionHeading}>
         <div className={styles.sectionTitle}>
           <h2>{currentCategory?.name ?? "全部话题"}</h2>
-          <p className={styles.muted} aria-live="polite">{list.busy ? "正在读取话题…" : `${list.total} 条话题`}</p>
+          <p className={styles.muted} aria-live="polite">{!list.resolved ? null : `${list.total} 条话题`}</p>
         </div>
       </div>
       {boardError && <EditorialAlert tone="danger" message={boardError} action={<EditorialButton onClick={() => void loadBoard()}>重试</EditorialButton>} />}
       {error && !detail && <EditorialAlert tone="danger" message={error} onDismiss={() => setError("")} />}
 
       <LibrarySearch
-        query={query} label="搜索话题标题、正文或作者" onSearch={(value) => { setQuery(value); setSelected([]); }}
-        sort={<EditorialDropdown aria-label="排序" size="sm" variant="borderless" align="right" value={sort} onChange={(value) => setSort(value as TopicSort)} options={sortOptions} />}
+        query={query} label="搜索话题标题、正文或作者" onSearch={(value) => { changeFilters({ q: value }); setSelected([]); }}
+        sort={<EditorialDropdown aria-label="排序" size="sm" variant="borderless" align="right" value={sort} onChange={(value) => changeFilters({ sort: value })} options={sortOptions} />}
       />
 
         {selected.length > 0 && (
@@ -445,7 +447,7 @@ function TopicsPage() {
               tags={item.tags}
               selected={selected.includes(item.id)}
               onSelect={() => setSelected((previous) => previous.includes(item.id) ? previous.filter((id) => id !== item.id) : [...previous, item.id].slice(0, 100))}
-              onTagClick={(tag) => { setQuery(tag); setSelected([]); }}
+              onTagClick={(tag) => { changeFilters({ q: tag }); setSelected([]); }}
               meta={
                 <>
                   {item.author && <span>{item.author}</span>}
@@ -459,7 +461,7 @@ function TopicsPage() {
         </div>
       )}
 
-      {list.cursor && <div className={styles.actions}><EditorialButton loading={list.busy} onClick={() => void refreshItems(list.cursor ?? undefined)}>加载更多</EditorialButton></div>}
+      <Pagination page={list.number} total={list.total} />
 
       {detail && (
         <NoteDetailModal
@@ -472,7 +474,7 @@ function TopicsPage() {
           sourceUrl={detail.sourceUrl}
           closeDisabled={busy}
           onClose={closeDetail}
-          onTagClick={(tag) => { setQuery(tag); closeDetail(); }}
+          onTagClick={(tag) => { changeFilters({ q: tag }); closeDetail(); }}
           metaItems={
             <>
               <span>{detail.likes.toLocaleString()} 赞</span>

@@ -13,6 +13,7 @@ export {
   EditorialButton,
   EditorialTabs,
   EditorialFilterChip,
+  ContentTag,
   EditorialTag,
   type EditorialButtonVariant,
   type EditorialButtonSize,

@@ -1,18 +1,21 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
-export const piImageItemsSchema = z.array(z.object({
+import { imageRatio } from "../image-size.js";
+
+const imageItem = z.object({
   label: z.string().trim().min(1).max(80).describe("在预览卡片中显示的简短标题"),
   prompt: z.string().trim().min(1).max(2000).describe("描述画面主体、光线、构图、质感和色调"),
-  ratio: z.enum(["3:4", "1:1", "16:9"]).default("3:4").describe("画面比例，小红书图文默认 3:4"),
-})).min(1).max(6);
+  ratio: imageRatio.describe("仅填写用户明确指定的图片比例"),
+});
+export const piImageItemsSchema = z.array(imageItem.partial({ ratio: true })).min(1).max(6);
 
 export const piImageApprovalSchema = z.object({
   sessionId: z.string().min(1).max(200),
   turnRequestId: z.uuid(),
   revision: z.number().int().nonnegative(),
   approvalId: z.uuid(),
-  items: piImageItemsSchema,
+  items: z.array(imageItem).min(1).max(6),
 });
 
 export type PiImageApproval = z.infer<typeof piImageApprovalSchema>;

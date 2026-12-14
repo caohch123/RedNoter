@@ -1,6 +1,7 @@
 "use client";
 
 import { Archive, Copy, Download, FolderPlus, Pencil, Plus, Trash2, Upload, X } from "lucide-react";
+import { changeFilters, Pagination, PAGE_SIZE } from "@/components/workspace/editorial/Pagination";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useCallback, useEffect, useRef, useState, type DragEvent } from "react";
 import {
@@ -163,12 +164,15 @@ function MaterialsPage() {
 
   const [folders, setFolders] = useState<MaterialFolder[]>([]);
   const [creatingFolder, setCreatingFolder] = useState(false);
-  const [folderId, setFolderId] = useState(() => (folderParam && /^[\da-f-]{36}$/i.test(folderParam) ? folderParam : ""));
-  const [kind, setKind] = useState<MaterialTabKind>("copy");
-  const [sort, setSort] = useState<MaterialSort>("updated");
-  const [query, setQuery] = useState("");
-  const [tag, setTag] = useState("");
-  const [selected, setSelected] = useState<string[]>([]);
+  const folderId = folderParam && /^[\da-f-]{36}$/i.test(folderParam) ? folderParam : "";
+  const tab = params.get("kind");
+  const kind: MaterialTabKind = tab === "image" || tab === "video" ? tab : "copy";
+  const order = params.get("sort");
+  const sort: MaterialSort = order === "latest" || order === "likes" ? order : "updated";
+  const query = params.get("q") ?? "";
+  const tag = params.get("tag") ?? "";
+  const setTag = (tag: string) => changeFilters({ tag });
+  const setFolderId = (folder: string) => changeFilters({ folder });
   const [detail, setDetail] = useState<MaterialItem | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [error, setError] = useState("");
@@ -179,10 +183,11 @@ function MaterialsPage() {
   const { toasts, pushToast, dismissToast } = useEditorialToast();
 
   const load = useCallback(
-    (cursor?: string) => materialsApi.list({ folderId, kind, q: query, tag, sort, cursor }),
+    (page: number) => materialsApi.list({ folderId, kind, q: query, tag, sort, page, limit: PAGE_SIZE }),
     [folderId, kind, query, tag, sort],
   );
   const list = useLibraryList(load);
+  const { selected, setSelected } = list;
   const refreshList = list.refresh;
   const folder = folders.find((item) => item.id === folderId);
   const activeFolder = folder?.id ?? null;
@@ -197,7 +202,7 @@ function MaterialsPage() {
     } catch (cause) {
       if (request === foldersRequest.current) setFolderError(libraryError(cause));
     }
-  }, []);
+  }, [setFolders, setFolderError]);
 
   useEffect(() => {
     const initial = window.setTimeout(() => {
@@ -216,16 +221,12 @@ function MaterialsPage() {
     const matchingLocation = () => current && new URL(location.href).searchParams.get("item") === itemParam;
     void materialsApi.get(itemParam).then(({ item }) => {
       if (!matchingLocation()) return;
-      setKind(tabForItem(item));
+      changeFilters({ kind: tabForItem(item) }, true);
       setDetail(item);
     }).catch((cause) => { if (matchingLocation()) setError(libraryError(cause)); });
     return () => { current = false; };
   }, [itemParam]);
 
-  useEffect(() => {
-    if (!folderParam || !/^[\da-f-]{36}$/i.test(folderParam)) return;
-    setFolderId(folderParam);
-  }, [folderParam]);
 
   useEffect(() => {
     function refreshOnFocus() {
@@ -252,9 +253,8 @@ function MaterialsPage() {
     setDetail(null);
     setError("");
     const url = new URL(location.href);
-    if (url.searchParams.has("item") || url.searchParams.has("folder")) {
+    if (url.searchParams.has("item")) {
       url.searchParams.delete("item");
-      url.searchParams.delete("folder");
       history.replaceState(null, "", url);
     }
   }
@@ -295,10 +295,7 @@ function MaterialsPage() {
   async function uploadMediaToFolder(file: File, targetFolderId: string) {
     const mediaKind = validateMediaFile(file);
     const { item, created } = await materialsApi.upload({ file, kind: mediaKind, folderId: targetFolderId });
-    setFolderId(targetFolderId);
-    setKind(mediaKind);
-    setQuery("");
-    setTag("");
+    changeFilters({ folder: targetFolderId, kind: mediaKind, q: "", tag: "" });
     setSelected([]);
     reveal(
       item,
@@ -338,8 +335,7 @@ function MaterialsPage() {
   }
 
   function clearFilters() {
-    setQuery("");
-    setTag("");
+    changeFilters({ q: "", tag: "" });
     setSelected([]);
   }
 
@@ -449,17 +445,17 @@ function MaterialsPage() {
       <div className={styles.sectionHeading}>
         <div className={styles.sectionTitle}>
           <h2>{folder?.name ?? "全部素材"}</h2>
-          <p className={styles.muted} aria-live="polite">{list.busy ? "正在读取素材…" : `${list.total} 条${tabs.find((t) => t.id === kind)?.label ?? "素材"}`}</p>
+          <p className={styles.muted} aria-live="polite">{!list.resolved ? null : `${list.total} 条${tabs.find((t) => t.id === kind)?.label ?? "素材"}`}</p>
         </div>
-        <EditorialTabs items={tabs} value={kind} onChange={(next) => { setKind(next); setSelected([]); }} ariaLabel="素材类型" />
+        <EditorialTabs items={tabs} value={kind} onChange={(next) => { changeFilters({ kind: next }); setSelected([]); }} ariaLabel="素材类型" />
       </div>
       {folder?.description && <p className={styles.explanation}>{folder.description}</p>}
       {folderError && <EditorialAlert tone="danger" message={folderError} action={<EditorialButton onClick={() => void loadFolders()}>重试</EditorialButton>} />}
       {error && !detail && <EditorialAlert tone="danger" message={error} onDismiss={() => setError("")} />}
 
       <LibrarySearch
-        query={query} onSearch={(value) => { setQuery(value); setSelected([]); }} label="搜索素材标题、正文或标签"
-        sort={<EditorialDropdown aria-label="排序" size="sm" variant="borderless" align="right" value={sort} onChange={(value) => setSort(value as MaterialSort)} options={sortOptions} />}
+        query={query} onSearch={(value) => { changeFilters({ q: value }); setSelected([]); }} label="搜索素材标题、正文或标签"
+        sort={<EditorialDropdown aria-label="排序" size="sm" variant="borderless" align="right" value={sort} onChange={(value) => changeFilters({ sort: value })} options={sortOptions} />}
       />
 
         {selected.length > 0 && (
@@ -545,7 +541,7 @@ function MaterialsPage() {
         </div>
       )}
 
-      {list.cursor && <div className={styles.actions}><EditorialButton loading={list.busy} onClick={() => void refreshList(list.cursor ?? undefined)}>加载更多</EditorialButton></div>}
+      <Pagination page={list.number} total={list.total} />
 
       {detail && (detail.kind === "image" || detail.kind === "video") && (
         <MediaLightboxModal
@@ -645,8 +641,7 @@ function MaterialsPage() {
                 folderId: targetFolderId,
               });
               list.mutateItems((prev) => prev.map((row) => (row.id === item.id ? item : row)));
-              setFolderId(targetFolderId);
-              setKind(tabForItem(item));
+              changeFilters({ folder: targetFolderId, kind: tabForItem(item) });
               reveal(item, "素材已更新。");
             } else {
               const { item, created } = await materialsApi.create({
@@ -656,8 +651,7 @@ function MaterialsPage() {
                 tags,
                 folderId: targetFolderId,
               });
-              setFolderId(targetFolderId);
-              setKind("copy");
+              changeFilters({ folder: targetFolderId, kind: "copy" });
               clearFilters();
               reveal(item, created ? "文案已存入素材库。" : "已更新原有文案。");
             }

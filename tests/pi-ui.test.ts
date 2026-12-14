@@ -1,3 +1,4 @@
+import { imageRatioResolver } from "../server/pi/image-ratio.js";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -230,11 +231,11 @@ test("star_ask_user、star_confirm_plan 和 star_stage_note 保留对齐结果�
   assert.equal(stagedPayload?.baseRevision, 3);
 });
 
-test("卡片可直接渲染，付费生图等待用户确认实际提交的画面方案", async () => {
+test("卡片和配图共享本轮比例，付费任务等待确认实际提交的画面方案", async () => {
   type RegisteredTool = {
     name: string;
     execute: (id: string, params: unknown, signal?: AbortSignal, onUpdate?: unknown, ctx?: {
-      ui: { confirm(title: string, message: string): Promise<boolean> };
+      ui: { confirm?(title: string, message: string): Promise<boolean>; select?(title: string, options: string[]): Promise<string> };
     }) => Promise<{ content: { type: string; text: string }[] }>;
   };
   const tools = new Map<string, RegisteredTool>();
@@ -305,7 +306,11 @@ test("卡片可直接渲染，付费生图等待用户确认实际提交的画�
       { template: "vocab", word: "ambiguous", phonetic: "/æmˈbɪɡjuəs/", meaning: "模棱两可的" },
       { template: "vocab", theme: "mint", word: "deteriorate", phonetic: "/dɪˈtɪəriəreɪt/", meaning: "恶化" },
     ],
-  });
+  }, undefined, undefined, { ui: { select: async (_title, options) => {
+    assert.equal(options.length, 3);
+    return options[1];
+  } } });
+  assert.equal((renderedCards[0] as { ratio: string }).ratio, "1:1");
   assert.equal(renderedCards.length, 2);
   assert.equal((renderedCards[0] as { theme: string }).theme, "cream");
   const parsedRender = JSON.parse(renderRes.content[0].text) as { engine: string; items: { mediaId: string }[] };
@@ -334,12 +339,14 @@ test("卡片可直接渲染，付费生图等待用户确认实际提交的画�
       return pending.promise;
     } },
   });
-  assert.match(confirmMessage, /图1 桌面（3:4）\n清晨自然光照在极简咖啡木桌与英文笔记本上，胶片质感/);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.match(confirmMessage, /预计消耗 3 积分/);
+  assert.match(confirmMessage, /图1 桌面（1:1）\n清晨自然光照在极简咖啡木桌与英文笔记本上，胶片质感/);
   assert.equal(approvals.length, 0);
   pending.resolve(true);
   const genRes = await result;
   assert.equal(generatedItems.length, 1);
-  assert.deepEqual(generatedItems[0], { label: "图1 桌面", prompt: plan.items[0].prompt.trim(), ratio: "3:4" });
+  assert.deepEqual(generatedItems[0], { label: "图1 桌面", prompt: plan.items[0].prompt.trim(), ratio: "1:1" });
   await genTool.execute("g2", plan, undefined, undefined, { ui: { confirm: async () => true } });
   assert.equal(approvals[0], approvals[1]);
   const parsedGen = JSON.parse(genRes.content[0].text) as { engine: string; items: { status: string }[] };
@@ -532,4 +539,34 @@ test("webSearch 区分查证成功、空结果与搜索服务不可用，referen
 
   const baseRef = { reference: "正文", source: "paste" as const, referenceId: "xhs:1", referenceTitle: "原题", referenceTags: ["标签A"] };
   assert.notEqual(referenceIdentity(baseRef), referenceIdentity({ ...baseRef, referenceTags: ["标签B"] }));
+});
+
+test("出图沿用明确比例，独立任务重新选择，取消或切换对话不出图", async () => {
+  const turn = {
+    sessionId: "s", requestId: "1", userText: "生成封面 16：9，内页 1∶1", kind: "chat" as const,
+    note: { title: "", body: "", tags: [], revision: 1, facts: "", audience: "", mode: "original" as const, topic: "", referenceTitle: null },
+  };
+  const resolve = imageRatioResolver(() => turn);
+  const items = [{ label: "封面" }, { label: "内页" }];
+  assert.deepEqual((await resolve(items))?.items.map(x => x.ratio), ["16:9", "1:1"]);
+  turn.userText = "请生成配图，比例：１６：９";
+  assert.equal((await resolve(items))?.items[0].ratio, "16:9");
+  turn.userText = "生成两张插图";
+  turn.requestId = "2";
+  let count = 0;
+  const select = async (_title: string, options: readonly string[]) => { count++; return options[2]; };
+  const [a, b] = await Promise.all([resolve(items, { select }), resolve(items, { select })]);
+  assert.equal(count, 1);
+  assert.equal(a?.items[1].ratio, "16:9");
+  assert.equal(b?.items[0].ratio, "16:9");
+  a!.remember();
+  turn.userText = "再来一张同款";
+  turn.requestId = "3";
+  assert.equal((await resolve(items))?.items[0].ratio, "16:9");
+  turn.userText = "做知识卡";
+  turn.requestId = "4";
+  assert.equal(await resolve(items, { select: async () => undefined }), undefined);
+  assert.equal(await resolve(items, { select }), undefined);
+  turn.requestId = "5";
+  assert.equal(await resolve(items, { select: async (_, opts) => { turn.sessionId = "other"; return opts[0]; } }), undefined);
 });

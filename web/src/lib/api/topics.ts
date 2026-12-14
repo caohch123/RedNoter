@@ -117,6 +117,7 @@ export const topicsApi = {
     q?: string;
     sort?: TopicSort;
     status?: TopicItemStatus | "all";
+    page?: number;
     cursor?: string;
     limit?: number;
   }) => {
@@ -126,6 +127,7 @@ export const topicsApi = {
     if (params?.q?.trim()) query.set("q", params.q.trim());
     if (params?.sort) query.set("sort", params.sort);
     if (params?.status) query.set("status", params.status);
+    if (params?.page) query.set("page", String(params.page));
     if (params?.cursor) query.set("cursor", params.cursor);
     if (params?.limit !== undefined) query.set("limit", String(params.limit));
     const qs = query.toString();

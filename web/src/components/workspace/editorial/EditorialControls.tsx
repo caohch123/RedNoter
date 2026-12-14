@@ -167,6 +167,17 @@ export function EditorialFilterChip({
   );
 }
 
+/** 只格式化展示文字。筛选和复制仍使用原标签。 */
+export function ContentTag({ label, onClick }: { label: string; onClick?: () => void }) {
+  const text = label.trim().replace(/^[#＃\s]+/, "");
+  if (!text) return null;
+  return onClick ? (
+    <button type="button" className={styles.hashtag} onClick={onClick}>#{text}</button>
+  ) : (
+    <span className={styles.hashtag}>#{text}</span>
+  );
+}
+
 export interface EditorialTagProps {
   label: string;
   icon?: ReactNode;

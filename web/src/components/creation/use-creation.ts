@@ -116,6 +116,10 @@ export function useCreation() {
     }
   }, []);
 
+  const refreshDrafts = useCallback(() => {
+    void fetchList(listQuery.current, undefined, { silent: true });
+  }, [fetchList]);
+
   const initialize = useCallback(async () => {
     setLoading(true);
     setError("");
@@ -226,7 +230,7 @@ export function useCreation() {
   }, [initialize, recentKey]);
 
   const flush = useCallback(async () => {
-    if (saving.current) await saving.current;
+    while (saving.current) await saving.current;
     if (conflicted.current) return null;
     const value = current.current;
     if (!value || (value.data === cleanData.current && value.name === cleanName.current)) return value;
@@ -234,6 +238,7 @@ export function useCreation() {
     const operation = (async () => {
       try {
         const saved = await creation.save(value);
+        if (saved.name !== cleanName.current) refreshDrafts();
         cleanData.current = value.data;
         cleanName.current = value.name;
         const latest = current.current!;
@@ -256,14 +261,14 @@ export function useCreation() {
     const result = await operation;
     if (saving.current === operation) saving.current = null;
     return result;
-  }, [markConflict, showDraft]);
+  }, [refreshDrafts, markConflict, showDraft]);
 
   const dirty = draft != null && state !== "已保存";
   useEffect(() => {
-    if (!dirty || conflict || busy || state !== "待保存") return;
+    if (!dirty || conflict || busy || editLocked || state !== "待保存") return;
     const timer = window.setTimeout(() => { if (!locked.current) void flush(); }, 750);
     return () => clearTimeout(timer);
-  }, [dirty, draft?.data, draft?.name, state, conflict, busy, flush]);
+  }, [dirty, draft?.data, draft?.name, state, conflict, busy, editLocked, flush]);
   useEffect(() => {
     if (!dirty || (draft && readBuffer(draft.id))) return;
     const prevent = (event: BeforeUnloadEvent) => { event.preventDefault(); };
@@ -356,6 +361,7 @@ export function useCreation() {
           observedRevision = Math.max(observedRevision, detail.revision);
           if (detail.revision > latest.revision) {
             if (latest.data === cleanData.current && latest.name === cleanName.current) {
+              if (detail.name !== cleanName.current) refreshDrafts();
               cleanData.current = detail.data;
               cleanName.current = detail.name;
               showDraft(detail);
@@ -410,7 +416,7 @@ export function useCreation() {
       window.removeEventListener("online", whenAvailable);
       window.removeEventListener("offline", pause);
     };
-  }, [draftId, markConflict, showDraft]);
+  }, [draftId, markConflict, refreshDrafts, showDraft]);
 
   const accept = useCallback((saved: Draft) => {
     cleanData.current = saved.data;
@@ -469,7 +475,10 @@ export function useCreation() {
     return action(async () => {
       if (current.current && !await flush()) throw new Error("请先同步当前工作稿，再切换笔记。");
       if ("id" in target) await choose(target.id, undefined, true);
-      else await choose(undefined, target.name);
+      else {
+        await choose(undefined, target.name);
+        refreshDrafts();
+      }
     });
   }
 
@@ -507,16 +516,21 @@ export function useCreation() {
     if (latest.revision !== value.revision) throw new Error("工作稿已变化，请先重新打开笔记。");
     await creation.restoreDraft(latest);
     await choose(value.id);
+    refreshDrafts();
   });
 
   const resolve = (keepMine: boolean) => action(async () => {
     const original = current.current;
     if (!original) return;
-    if (!keepMine) { await choose(original.id); return; }
-    const latest = await creation.detail(original.id);
-    const saved = await creation.save({ ...original, revision: latest.revision });
-    accept(saved);
-    markConflict(false);
+    if (keepMine) {
+      const latest = await creation.detail(original.id);
+      const saved = await creation.save({ ...original, revision: latest.revision });
+      accept(saved);
+      markConflict(false);
+    } else {
+      await choose(original.id);
+    }
+    refreshDrafts();
   });
 
   async function submitAnalyze(prompt?: string) {
@@ -663,7 +677,6 @@ export function useCreation() {
     draft, runs, list, cursor, listBusy, loadedListQuery, config, loading, busy, editLocked, state, dirty, error, conflict, conflictNumber, finalId, review,
     openPrefilledBrief, setOpenPrefilledBrief, linkedLibrarySource, setLinkedLibrarySource,
     workspaceVersion: workspaceStatus?.id === draft?.id ? workspaceStatus?.version ?? 0 : 0,
-    manualDirty: Boolean(draft?.hasUnsavedChanges || dirty),
     renameDraft: (name: string) => {
       rename(name);
       return action(async () => {
@@ -677,7 +690,7 @@ export function useCreation() {
       if (name) rename(name);
       return action(async () => {
         const value = await flush();
-        if (!value) throw new Error("请先同步工作稿，再保存草稿。");
+        if (!value) throw new Error("请先同步工作稿，再保存版本。");
         try { showDraft(await creation.saveDraft(value)); }
         catch (error) {
           if (error instanceof ApiError && error.status === 409) markConflict(true);
@@ -685,7 +698,6 @@ export function useCreation() {
         }
         cleanData.current = current.current!.data;
         cleanName.current = current.current!.name;
-        await fetchList();
       }, { silent: true });
     },
     loadList: fetchList,

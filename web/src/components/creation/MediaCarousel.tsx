@@ -40,7 +40,6 @@ export function MediaCarousel({ data, selection, select, edit, upload, uploadIma
   const name = item.type === "cover" ? "封面" : item.type === "image" ? `配图 ${index}` : "视频";
   const isCurrentCover = item.type === "image" && data.coverId === item.id;
   const labelText = isCurrentCover ? `${name} · 封面` : name;
-  const canGenerate = Boolean(data.title.trim() || data.body.trim() || data.settings.topic.trim());
 
   useEffect(() => {
     if (!zoomed) return;
@@ -163,20 +162,22 @@ export function MediaCarousel({ data, selection, select, edit, upload, uploadIma
                   <span className={styles.carouselZoomBadge}><ZoomIn size={13} aria-hidden="true" /></span>
                 </button>
               ) : (
-                <span className={styles.emptyCover}><ImagePlus size={22} aria-hidden="true" />3:4 封面预览</span>
+                <span className={styles.emptyCover}><ImagePlus size={22} aria-hidden="true" />封面预览</span>
               )}
               {item.type === "cover" && (
                 <button
                   type="button"
                   className={styles.coverAI}
-                  title={coverHint || (canGenerate ? "根据笔记生成封面" : "先填写标题、正文或主题")}
+                  title={coverHint || "将封面提示词填入对话框"}
                   aria-label="AI 生成封面"
-                  disabled={!canCover || !canGenerate}
+                  disabled={!canCover}
                   onClick={quickCover}
                 >
-                  <svg width="23" height="23" viewBox="0 0 24 24" aria-hidden="true">
-                    <ellipse cx="12" cy="12" rx="10.2" ry="4.1" transform="rotate(-20 12 12)" fill="none" stroke="currentColor" strokeWidth="1.45" />
-                    <path d="M12 3.1c.75 6.37 1.55 7.17 7.15 8.9-5.6 1.73-6.4 2.53-7.15 8.9-.75-6.37-1.55-7.17-7.15-8.9 5.6-1.73 6.4-2.53 7.15-8.9Z" fill="var(--cover-glyph-fill)" stroke="currentColor" strokeWidth="1" strokeLinejoin="round" />
+                  <svg width="26" height="26" viewBox="0 0 64 64" fill="none" aria-hidden="true">
+                    <path
+                      d="M32 3 C32.7 21.5 33.8 25.5 57 26.8 C33.8 28.1 32.7 32.1 32 61 C31.3 32.1 30.2 28.1 7 26.8 C30.2 25.5 31.3 21.5 32 3 Z"
+                      fill="currentColor"
+                    />
                   </svg>
                 </button>
               )}

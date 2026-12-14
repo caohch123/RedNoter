@@ -1,3 +1,4 @@
+import { imageSizes } from "./image-size.js";
 import { z } from "zod";
 import { imageType } from "./media.js";
 import type { mediaInput, MediaKind } from "./domain.js";
@@ -46,9 +47,10 @@ export async function startBailian(profile: Resolved, kind: MediaKind, brief: z.
   const image = kind === "cover" || kind === "image";
   const path = image ? "services/aigc/image-generation/generation" : "services/aigc/video-generation/video-synthesis";
   const prompt = brief.prompt;
-  const input = image ? { messages: [{ role: "user", content: [{ text: kind === "cover" ? `小红书图文笔记竖版封面，3:4 构图。\n${prompt}` : prompt }] }] }
+  const input = image ? { messages: [{ role: "user", content: [{ text: kind === "cover" ? `小红书图文笔记封面。\n${prompt}` : prompt }] }] }
     : { prompt, ...(frame ? { media: [{ type: "first_frame", url: frame }] } : {}) };
-  const size = kind === "image" && brief.ratio === "1:1" ? "1080*1080" : kind === "image" && brief.ratio === "16:9" ? "1536*864" : "1080*1440";
+  const { width, height } = imageSizes[brief.ratio === "1:1" || brief.ratio === "16:9" ? brief.ratio : "3:4"];
+  const size = `${width}*${height}`;
   const parameters = image ? { size, n: 1 }
     : { resolution: "720P", duration: brief.duration ?? 5, ...(kind === "textToVideo" ? { ratio: brief.ratio ?? "9:16" } : {}) };
   const unsure = "百炼是否已接收这次任务暂不明确。请先核对百炼任务记录，再决定是否重新生成。";

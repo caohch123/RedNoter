@@ -98,3 +98,24 @@ export type ModelInput = {
 
 /** POST /admin/models/:kind/test 与 /test-tools 的响应 */
 export type ModelTestResult = { ok: boolean; note: string };
+
+// ---------- 手机扫码发布配置（/v1/creation/admin/mobile-publish） ----------
+
+export type MobilePublishLaunchEnv = "release" | "trial";
+
+export type MobilePublishConfigView = {
+  appId: string;
+  launchEnvironment: string;
+  publicUrl: string;
+  source: "database" | "env" | "mixed";
+  hasSigningKey: boolean;
+  updatedAt: string | null;
+  available: boolean;
+  reason: string;
+};
+
+export type MobilePublishConfigInput = {
+  appId: string;
+  launchEnvironment: MobilePublishLaunchEnv;
+  publicUrl: string;
+};

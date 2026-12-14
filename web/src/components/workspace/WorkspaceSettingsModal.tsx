@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowUpRight, Flame, FolderHeart, Sparkles, Wallet, X } from "lucide-react";
 import { creation, type CreationConfig } from "@/lib/api/creation";
+import { EditorialTabs } from "./editorial/EditorialControls";
 import { useCurrentUser } from "./CurrentUser";
 import {
   useUserPreferences,
@@ -147,20 +148,13 @@ export function WorkspaceSettingsModal() {
             </div>
             <div className={styles.headRight}>
               {currentModule === "create" && (
-                <div className={styles.subTabs} role="tablist" aria-label="AI 创作设置分组">
-                  {CREATE_SUBTABS.map((tab) => (
-                    <button
-                      key={tab.id}
-                      type="button"
-                      role="tab"
-                      className={styles.subTabBtn}
-                      aria-selected={settingsTarget.subTab === tab.id}
-                      onClick={() => setSettingsTarget({ ...settingsTarget, subTab: tab.id })}
-                    >
-                      {tab.label}
-                    </button>
-                  ))}
-                </div>
+                <EditorialTabs
+                  ariaLabel="AI 创作设置分组"
+                  size="sm"
+                  items={CREATE_SUBTABS}
+                  value={settingsTarget.subTab}
+                  onChange={(subTab) => setSettingsTarget({ ...settingsTarget, subTab })}
+                />
               )}
               <button
                 type="button"

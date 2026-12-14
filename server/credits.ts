@@ -5,7 +5,8 @@ import { db } from "./config.js";
 import { ApiError, missing } from "./http-helpers.js";
 import { recordAudit, recordUsage } from "./operations.js";
 
-const rates = { text: 1, image: 3, video: 10 } as const;
+import { rates } from "./credit-rates.js";
+
 const trial = 100;
 type CreditKind = keyof typeof rates;
 type CreditSource = { sourceType: "run" | "pi"; sourceId: string };

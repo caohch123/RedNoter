@@ -430,8 +430,9 @@ export function registerTopicRoutes(
       q: z.string().trim().max(200).optional(),
       sort: z.enum(["latest", "likes", "heat"]).default("latest"),
       status: z.enum(["active", "archived", "all"]).default("active"),
+      page: z.coerce.number().int().min(1).max(1000000).optional(),
       cursor: z.uuid().optional(),
-      limit: z.coerce.number().int().min(1).max(100).default(30),
+      limit: z.coerce.number().int().min(1).max(100).default(20),
     }).parse(req.query);
 
     const term = query.q ? escapeLikeTerm(query.q) : undefined;
@@ -450,10 +451,10 @@ export function registerTopicRoutes(
       } : {}),
     };
 
-    const anchor = query.cursor
+    const anchor = !query.page && query.cursor
       ? await db.topicItem.findFirst({ where: { ...where, id: query.cursor }, select: { id: true } })
       : undefined;
-    if (query.cursor && !anchor) throw missing("分页游标不存在");
+    if (!query.page && query.cursor && !anchor) throw missing("分页游标不存在");
 
     const orderBy: Prisma.TopicItemOrderByWithRelationInput[] =
       query.sort === "likes"
@@ -466,8 +467,9 @@ export function registerTopicRoutes(
       db.topicItem.findMany({
         where,
         orderBy,
-        ...(anchor ? { cursor: { id: anchor.id }, skip: 1 } : {}),
-        take: query.limit + 1,
+        ...(anchor ? { cursor: { id: anchor.id } } : {}),
+        skip: query.page ? (query.page - 1) * query.limit : anchor ? 1 : 0,
+        take: query.page ? query.limit : query.limit + 1,
       }),
       db.topicItem.count({ where }),
     ]);

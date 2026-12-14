@@ -27,7 +27,7 @@ export interface EditorialModalProps {
 const overlayStack: symbol[] = [];
 let savedBodyOverflow: string | null = null;
 
-function useOverlayLifecycle(
+export function useOverlayLifecycle(
   onClose: () => void,
   closeDisabled: boolean,
   closeOnEscape: boolean,

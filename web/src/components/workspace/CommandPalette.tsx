@@ -246,10 +246,10 @@ function CommandPaletteDialog() {
         {
           id: "quick-cards",
           group: "AI 快捷指令",
-          label: "为当前笔记生成 3:4 封面图",
+          label: "为当前笔记生成封面图",
           hint: "发送给写作助手",
           icon: <Sparkles size={14} aria-hidden="true" />,
-          run: closeAnd(() => bridge.sendQuickPrompt("请结合当前笔记内容，为这篇小红书笔记设计并生成 1 张 3:4 封面图。")),
+          run: closeAnd(() => bridge.sendQuickPrompt("请结合当前笔记内容，为这篇小红书笔记设计并生成 1 张封面图。")),
         },
         {
           id: "quick-video",

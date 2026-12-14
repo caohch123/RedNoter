@@ -1,9 +1,11 @@
 "use client";
 
+import { useSearchParams } from "next/navigation";
+import { correctPage, pageNumber } from "./Pagination";
 import Link from "next/link";
 import { ArrowUpRight, Check, Copy, FileText, ImageIcon, Layers, Play, Search } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type DragEventHandler, type FormEvent, type ReactNode } from "react";
-import { EditorialAlert, EditorialButton, EditorialInput, EditorialModal, EditorialTag } from "./index";
+import { EditorialAlert, EditorialButton, EditorialInput, EditorialModal, ContentTag } from "./index";
 import { cleanNoteText } from "@/lib/library-labels";
 import editorial from "./editorial.module.css";
 import styles from "./library.module.css";
@@ -39,35 +41,30 @@ export function libraryDate(value: string) {
 
 type Page<T> = { items: T[]; total: number; nextCursor: string | null };
 
-export function useLibraryList<T extends { id: string }>(load: (cursor?: string) => Promise<Page<T>>) {
-  const [page, setPage] = useState<Page<T> | null>(null);
+export function useLibraryList<T extends { id: string }>(load: (page: number) => Promise<Page<T>>) {
+  const number = pageNumber(useSearchParams());
+  const [result, setPage] = useState<(Page<T> & { load: typeof load; number: number }) | null>(null);
+  const page = result?.load === load && result.number === number ? result : null;
+  const [selection, setSelected] = useState<string[]>([]);
   const [busy, setBusy] = useState(true);
   const [error, setError] = useState("");
   const requestId = useRef(0);
 
-  const refresh = useCallback(async (cursor?: string, options?: { silent?: boolean }) => {
+  const refresh = useCallback(async (_?: undefined, options?: { silent?: boolean }) => {
     const id = ++requestId.current;
-    if (!options?.silent) {
-      setBusy(true);
-      setError("");
-    }
+    if (!options?.silent) setBusy(true);
+    setError("");
     try {
-      const result = await load(cursor);
-      if (id !== requestId.current) return;
-      setPage((previous) => cursor && previous
-        ? { ...result, items: [...previous.items, ...result.items.filter((item) => !previous.items.some((row) => row.id === item.id))] }
-        : result);
-      if (options?.silent) setError("");
+      const data = await load(number);
+      if (id !== requestId.current || correctPage(number, data.total)) return;
+      setPage({ ...data, load, number });
+      setSelected(previous => previous.filter(key => data.items.some(item => item.id === key)));
     } catch (cause) {
-      if (id !== requestId.current) return;
-      if (!options?.silent) {
-        setError(libraryError(cause));
-        if (!cursor) setPage(null);
-      }
+      if (id === requestId.current) setError(libraryError(cause));
     } finally {
       if (id === requestId.current) setBusy(false);
     }
-  }, [load]);
+  }, [load, number]);
 
   const mutateItems = useCallback((updater: (previous: T[]) => T[], deltaTotal = 0) => {
     setPage((previous) => {
@@ -82,7 +79,7 @@ export function useLibraryList<T extends { id: string }>(load: (cursor?: string)
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => void refresh(), 0);
+    const timer = window.setTimeout(() => { setSelected([]); void refresh(); }, 0);
     return () => {
       window.clearTimeout(timer);
       // Invalidate every request issued with the outgoing filters.
@@ -91,7 +88,7 @@ export function useLibraryList<T extends { id: string }>(load: (cursor?: string)
     };
   }, [refresh]);
 
-  return { items: page?.items ?? [], total: page?.total ?? 0, cursor: page?.nextCursor, busy, error, refresh, mutateItems };
+  return { items: page?.items ?? [], total: page?.total ?? 0, number, selected: page ? selection : [], setSelected, resolved: !!page, busy: busy || (!page && !error), error, refresh, mutateItems };
 }
 
 export function LibraryLayout({
@@ -136,16 +133,15 @@ export function LibraryLink({ href, children }: { href: string; children: ReactN
 }
 
 export function LibrarySearch({ query, onSearch, label, sort }: { query: string; onSearch: (value: string) => void; label: string; sort?: ReactNode }) {
-  const [draft, setDraft] = useState(query);
-  useEffect(() => {
-    setDraft(query);
-  }, [query]);
-
   return (
-    <form className={styles.search} role="search" onSubmit={(event) => { event.preventDefault(); onSearch(draft.trim()); }}>
+    <form className={styles.search} role="search" onSubmit={(event) => {
+      event.preventDefault();
+      onSearch(formText(new FormData(event.currentTarget), "query"));
+    }}>
       <EditorialInput
-        value={draft}
-        onChange={(event) => setDraft(event.target.value)}
+        key={query}
+        name="query"
+        defaultValue={query}
         type="search"
         maxLength={200}
         aria-label={label}
@@ -290,7 +286,7 @@ export function LibraryCard({
       {!pureVisual && !!tags?.length && (
         <div className={styles.cardTags}>
           {tags.slice(0, 3).map((tag) => (
-            <EditorialTag key={tag} label={tag} onClick={onTagClick ? () => onTagClick(tag) : undefined} />
+            <ContentTag key={tag} label={tag} onClick={onTagClick ? () => onTagClick(tag) : undefined} />
           ))}
         </div>
       )}
@@ -298,15 +294,17 @@ export function LibraryCard({
   );
 }
 
-export function LibraryEntry({ title, excerpt, media, meta, tags, selected, onSelect, onOpen }: {
-  title: string; excerpt?: string; media?: string; meta: ReactNode; tags?: string[]; selected?: boolean;
+export function LibraryEntry({ title, excerpt, media, revealIndex, meta, tags, selected, onSelect, onOpen }: {
+  title: string; excerpt?: string; media?: string; revealIndex: number; meta: ReactNode; tags?: string[]; selected?: boolean;
   onSelect?: () => void; onOpen: () => void;
 }) {
   return (
-    <article className={styles.entry} data-selected={selected || undefined}>
+    <article className={styles.entry} style={{ animationDelay: `${revealIndex * 45}ms` }} data-selected={selected || undefined}>
       {onSelect && <input type="checkbox" aria-label={`选择 ${title}`} checked={selected} onChange={onSelect} />}
       <button type="button" className={styles.entryBody} onClick={onOpen}>
-        {media ? <LibraryImage key={media} src={media} alt="" /> : <span className={styles.thumb} aria-hidden="true"><FileText size={19} strokeWidth={1.4} /></span>}
+        {/* Queue assigns src only when visible and the previous thumbnail has finished. */}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {media ? <img key={media} className={styles.thumb} data-thumbnail={media} alt="" /> : <span className={styles.thumb} aria-hidden="true"><FileText size={19} strokeWidth={1.4} /></span>}
         <span className={styles.entryCopy}>
           <span className={styles.entryTitle}>{title}</span>
           {excerpt && <span className={styles.excerpt}>{cleanNoteText(excerpt)}</span>}
@@ -314,7 +312,7 @@ export function LibraryEntry({ title, excerpt, media, meta, tags, selected, onSe
         </span>
         <span className={styles.entryArrow} aria-hidden="true"><ArrowUpRight size={16} /></span>
       </button>
-      {!!tags?.length && <div className={styles.entryTags}>{tags.slice(0, 4).map((tag) => <EditorialTag key={tag} label={tag} />)}</div>}
+      {!!tags?.length && <div className={styles.entryTags}>{tags.slice(0, 4).map((tag) => <ContentTag key={tag} label={tag} />)}</div>}
     </article>
   );
 }
@@ -326,7 +324,7 @@ export function LibraryDetail({ content, tags, media, sourceUrl, onTag }: {
   const cleaned = content ? cleanNoteText(content) : "";
   return (
     <div className={styles.detail}>
-      {!!tags.length && <div className={styles.tags}>{tags.map((tag) => <EditorialTag key={tag} label={tag} onClick={onTag ? () => onTag(tag) : undefined} />)}</div>}
+      {!!tags.length && <div className={styles.tags}>{tags.map((tag) => <ContentTag key={tag} label={tag} onClick={onTag ? () => onTag(tag) : undefined} />)}</div>}
       {cleaned && <p className={styles.prose}>{cleaned}</p>}
       {media.map((src, index) => <LibraryImage key={src} src={src} alt={`原图 ${index + 1}`} large />)}
       {url && <a className={styles.link} href={url} target="_blank" rel="noreferrer">打开来源 <ArrowUpRight size={13} aria-hidden="true" /></a>}

@@ -156,8 +156,9 @@ export function registerMaterialRoutes(
       folderId: z.union([z.uuid(), z.literal("unfiled")]).optional(),
       tag: z.string().trim().max(40).optional(),
       sort: z.enum(["latest", "updated", "likes"]).default("updated"),
+      page: z.coerce.number().int().min(1).max(1000000).optional(),
       cursor: z.uuid().optional(),
-      limit: z.coerce.number().int().min(1).max(100).default(30),
+      limit: z.coerce.number().int().min(1).max(100).default(20),
     }).parse(req.query);
 
     const term = query.q ? escapeLikeTerm(query.q) : undefined;
@@ -183,10 +184,10 @@ export function registerMaterialRoutes(
       } : {}),
     };
 
-    const anchor = query.cursor
+    const anchor = !query.page && query.cursor
       ? await db.materialItem.findFirst({ where: { ...where, id: query.cursor }, select: { id: true } })
       : undefined;
-    if (query.cursor && !anchor) throw missing("分页游标不存在");
+    if (!query.page && query.cursor && !anchor) throw missing("分页游标不存在");
 
     const orderBy: Prisma.MaterialItemOrderByWithRelationInput[] =
       query.sort === "likes"
@@ -199,8 +200,9 @@ export function registerMaterialRoutes(
       db.materialItem.findMany({
         where,
         orderBy,
-        ...(anchor ? { cursor: { id: anchor.id }, skip: 1 } : {}),
-        take: query.limit + 1,
+        ...(anchor ? { cursor: { id: anchor.id } } : {}),
+        skip: query.page ? (query.page - 1) * query.limit : anchor ? 1 : 0,
+        take: query.page ? query.limit : query.limit + 1,
       }),
       db.materialItem.count({ where }),
       db.materialItem.groupBy({

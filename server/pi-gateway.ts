@@ -262,10 +262,12 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
       requestId: z.uuid().optional(),
     }).parse(request.body);
     const draft = await ownedDraft(body.ownerId, id);
+    if (body.cards.some(card => !card.ratio)) throw new RunnerError(400, "RATIO_REQUIRED", "请选择卡片比例");
     const buffers = await renderCardsToPng(body.cards);
     const entries = body.cards.map((card, index) => ({
       id: randomUUID(),
       label: cardLabel(card, index),
+      ratio: card.ratio,
       bytes: buffers[index],
     }));
     await Promise.all(entries.map((entry) => storeMedia(entry.id, "image/png", entry.bytes, true)));
@@ -287,7 +289,7 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
             kind: "image",
             status: "succeeded",
             prompt: entry.label,
-            input: { prompt: entry.label, ratio: "3:4", label: entry.label, piCard: true },
+            input: { prompt: entry.label, ratio: entry.ratio, label: entry.label, piCard: true },
             result: { mediaId: entry.id },
           },
         });
@@ -301,6 +303,7 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
         runId: entry.id,
         url: `/v1/creation/media/${entry.id}`,
         label: entry.label,
+        ratio: entry.ratio,
         status: "succeeded" as const,
       })),
     };
@@ -532,7 +535,7 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     const ownerId = await deps.owner(req);
     const id = draftParams(req);
     await ownedDraft(ownerId, id);
-    const rows = await db.piSession.findMany({ where: { draftId: id, ownerId }, orderBy: { updatedAt: "desc" } });
+    const rows = await db.piSession.findMany({ where: { draftId: id, ownerId }, orderBy: [{ createdAt: "desc" }, { id: "desc" }] });
     return { sessions: rows.map((row) => ({
       id: row.id, piSessionId: row.piSessionId, file: row.sessionFile, label: row.label,
       kind: row.kind, active: row.active, parentSessionId: row.parentSessionId,

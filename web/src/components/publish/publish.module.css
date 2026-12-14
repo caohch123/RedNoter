@@ -2,7 +2,13 @@
    摘星 · 发布管理策展画廊 (Editorial Berry × Claude)
    ========================================================================== */
 
+.publishPage[data-creation-theme] {
+  width: 100%;
+}
+
 .surface {
+  container-type: inline-size;
+  grid-template-columns: minmax(0, 1fr);
   display: grid;
   align-content: start;
   gap: 20px;
@@ -118,6 +124,11 @@
   outline: none;
 }
 
+.surface > .errorBanner {
+  position: sticky;
+  top: 8px;
+  z-index: 4;
+}
 .errorBanner {
   display: flex;
   align-items: center;
@@ -142,11 +153,28 @@
 
 .grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(265px, 1fr));
-  gap: 18px;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 16px;
+}
+
+@container (min-width: 480px) {
+  .grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@container (min-width: 720px) {
+  .grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+
+@container (min-width: 960px) {
+  .grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
+
+@container (min-width: 1200px) {
+  .grid { grid-template-columns: repeat(auto-fill, minmax(227px, 1fr)); }
 }
 
 .card {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -192,6 +220,7 @@
   text-align: left;
   cursor: pointer;
   display: grid;
+  overflow-wrap: anywhere;
   align-content: start;
   gap: 8px;
 }
@@ -326,15 +355,7 @@
 .tagRow {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
-}
-
-.tag {
-  padding: 2px 7px;
-  border-radius: 999px;
-  background: var(--bg-rail);
-  color: var(--ink-secondary);
-  font-size: 11px;
+  gap: 8px;
 }
 
 .metaRow {
@@ -350,7 +371,7 @@
   align-items: center;
   justify-content: space-between;
   gap: 6px;
-  flex-wrap: nowrap;
+  flex-wrap: wrap;
   padding: 10px 12px 12px;
   border-top: 1px solid var(--line);
   background: var(--bg-rail);
@@ -361,6 +382,17 @@
   align-items: center;
   gap: 4px;
   flex-shrink: 0;
+}
+
+@container (max-width: 269px) {
+  .cardFooter {
+    padding: 8px;
+    gap: 4px;
+  }
+
+  .cardFooterIcons { gap: 2px; }
+  .cardFooter .publishBtn { padding-inline: 6px; gap: 4px; }
+  .cardFooter .dangerConfirmBtn { padding-inline: 4px; }
 }
 
 .iconOnlyBtn {
@@ -399,6 +431,13 @@
   color: var(--muted);
   font-size: 12px;
   cursor: pointer;
+}
+
+.closeBtn {
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border: 0;
 }
 
 .deleteBtn:hover,
@@ -490,7 +529,6 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 20px;
-  border-bottom: 1px solid var(--line);
 }
 
 .modalHead h2 {
@@ -547,6 +585,8 @@
   gap: 12px;
 }
 
+.previewHead strong { overflow-wrap: anywhere; }
+
 .previewHead {
   display: flex;
   align-items: center;
@@ -583,6 +623,7 @@
 
 .previewScroll {
   flex: 1 1 auto;
+  overflow-wrap: anywhere;
   overflow-y: auto;
   padding: 14px 16px;
   border-radius: 10px;
@@ -610,6 +651,7 @@
 
 .modalFoot {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: flex-end;
   gap: 10px;
@@ -619,47 +661,146 @@
 }
 
 .qrModal {
-  width: min(380px, calc(100vw - 32px));
+  width: min(440px, calc(100vw - 32px));
 }
 
 .qrOnlyBody {
-  padding: 26px 22px;
+  padding: 22px;
   display: grid;
   justify-items: center;
   gap: 14px;
   background: var(--bg-surface);
 }
 
+.handoffSteps {
+  width: 100%;
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.handoffStep {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-rail);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.handoffStep b {
+  display: inline-grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--bg-surface);
+  border: 1px solid var(--line-strong);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.handoffStep[data-active="true"] {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent-ink);
+  font-weight: 600;
+}
+
+.handoffStep[data-active="true"] b {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #fff;
+}
+
+.handoffTag,
+.handoffTagActive {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.handoffTag {
+  background: var(--bg-subtle);
+  color: var(--ink-secondary);
+}
+
+.handoffTagActive {
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent-ink);
+}
+
+.handoffCountdown,
+.handoffHint {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--muted);
+  text-align: center;
+}
+
+.handoffNotice {
+  width: 100%;
+  padding: 14px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--warn-border);
+  background: var(--warn-soft);
+  color: var(--amber-ink);
+  display: grid;
+  gap: 4px;
+  text-align: left;
+}
+
+.handoffNotice strong {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.handoffNotice p {
+  margin: 0;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.handoffActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+
 .previewModalBody {
   flex: 1 1 auto;
   min-height: 0;
+  max-height: 62dvh;
   display: grid;
-  grid-template-columns: 330px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
 }
-
+.previewModalBody:has(.previewMediaStage) {
+  grid-template-columns: fit-content(52%) minmax(0, 1fr);
+}
 .previewMediaStage {
   position: relative;
-  min-height: 360px;
-  background: var(--bg-rail);
-  border-right: 1px solid var(--line);
-  display: grid;
-  place-items: center;
-  overflow: hidden;
+  place-self: center;
+  min-width: 0;
+  max-width: 100%;
+  width: fit-content;
 }
-
-.previewStageImg {
-  width: 100%;
-  height: 100%;
-  max-height: 62dvh;
-  object-fit: contain;
+.previewStageImg, .previewVideo {
   display: block;
-}
-
-.previewVideo {
-  width: 100%;
+  width: auto;
+  height: auto;
   max-height: 62dvh;
-  background: #141311;
-  display: block;
+  max-width: 100%;
 }
 
 .previewCounter {
@@ -694,4 +835,19 @@
 
 .previewNavNext {
   right: 10px;
+}
+
+@media (max-width: 700px) {
+  .publishPage[data-creation-theme] { padding: 24px 14px 40px; }
+  .surface { margin-top: 8px; }
+  .searchBox { width: 100%; }
+  .modalBackdrop { padding: 16px; }
+  .modalHead, .modalFoot { padding: 12px; }
+  .previewModalBody {
+    display: block;
+    overflow-y: auto;
+  }
+  .previewMediaStage { margin-inline: auto; }
+  .previewStageImg, .previewVideo { max-height: 35dvh; }
+  .previewColumn { padding: 12px; }
 }

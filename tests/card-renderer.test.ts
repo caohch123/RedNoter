@@ -134,3 +134,22 @@ test("renderCardsToPng 调用本机浏览器输出精确 1080×1440 (3:4) PNG �
     assert.equal(height, cardHeight, `Expected height ${cardHeight}, got ${height}`);
   }
 });
+
+test("五类模板支持方图和横图，超出画布时阻止截断导出", async () => {
+  const templates = [
+    { template: "vocab", word: "serendipity", meaning: "不期而遇的美好", example: "A moment of serendipity." },
+    { template: "quote", quote: "记录那些不期而遇的美好。" },
+    { template: "list", title: "旅行计划", items: Array.from({ length: 8 }, (_, i) => ({ label: `第${i + 1}站`, detail: "沿着河岸散步" })) },
+    { template: "compare", title: "出行方式", left: { label: "步行", items: ["自由"] }, right: { label: "单车", items: ["快捷"] } },
+    { template: "html", html: "<h1>自由行</h1>" },
+  ];
+  for (const [ratio, width, height] of [["1:1", 1080, 1080], ["16:9", 1536, 864]] as const) {
+    const specs = templates.map(t => cardSpecSchema.parse({ ...t, ratio }));
+    assert.ok(buildCardHtml(specs[0]).includes(`>${ratio}</span>`));
+    for (const png of await renderCardsToPng(specs)) {
+      assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [width, height]);
+    }
+  }
+  const oversized = cardSpecSchema.parse({ template: "html", ratio: "1:1", html: "<h1>长文</h1>", css: "h1 { margin-top: 2000px; }" });
+  await assert.rejects(renderCardsToPng([oversized]), /精简内容/);
+});

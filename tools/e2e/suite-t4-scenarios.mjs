@@ -108,14 +108,14 @@ export function registerTier4Tests(registry) {
       await waitFor(async () => (await page.locator("#creation-panel-2").innerText()).includes(finalTitle), 5_000);
       await page.getByRole("button", { name: "稿纸" }).click();
 
-      await page.getByRole("button", { name: "保存草稿" }).click();
-      const saveDlg = page.locator("dialog[open]").filter({ hasText: /命名并保存草稿/ });
+      await page.getByRole("button", { name: "保存版本" }).click();
+      const saveDlg = page.locator("dialog[open]").filter({ hasText: /命名并保存版本/ });
       if ((await saveDlg.count()) > 0) {
         await saveDlg.locator("input").fill(`S1草稿_${tag}`);
         await saveDlg.getByRole("button", { name: "命名并保存" }).click();
         await saveDlg.waitFor({ state: "hidden", timeout: 10_000 });
       }
-      await waitFor(async () => (await page.locator("#creation-panel-2").innerText()).includes("已保存"), 10_000);
+      await page.getByText("版本已保存", { exact: true }).waitFor({ timeout: 10_000 });
 
       await page.getByRole("button", { name: "进入定稿" }).click();
       const finDlg = page.locator('dialog[open][aria-labelledby="final-title"]');
@@ -127,7 +127,7 @@ export function registerTier4Tests(registry) {
       await page.waitForURL(/\/workspace\/publish/, { timeout: 10_000 });
       await waitFor(async () => (await page.locator("main").innerText()).includes(finalTitle), 10_000);
 
-      await page.getByRole("dialog", { name: "扫码发布到小红书" }).getByRole("button", { name: "关闭", exact: true }).click();
+      await page.getByRole("dialog", { name: "扫码发布到小红书" }).getByRole("button", { name: "关闭弹窗", exact: true }).click();
       await toggleThemeSidebar(page);
       await auditEditorialPage(page, { expectedMode: "dark", routeLabel: "S1-publish-dark" });
       guards.assertNoRuntimeErrors("T4-S1");
@@ -194,12 +194,14 @@ export function registerTier4Tests(registry) {
       await gotoWorkspace(page, "/workspace/assets");
       await waitFor(async () => (await page.locator("main").innerText()).includes(`透气面料_${tag}`), 10_000);
 
-      // Click 作为卖点写入 Brief on selling point
-      await page.getByRole("main").getByText(`透气面料_${tag}`, { exact: true }).click();
-      await page.getByRole("button", { name: "作为事实起稿", exact: true }).click();
-
-      await page.waitForURL(/\/workspace\/create/, { timeout: 12_000 });
+      // 从工作台的素材选择器将卖点加入原创事实。
+      await gotoWorkspace(page, "/workspace/create");
       await waitForCreateReady(page);
+      await page.getByRole("button", { name: "引用素材", exact: true }).click();
+      const picker = page.getByRole("dialog", { name: "引用素材与话题" });
+      await picker.getByText("透气面料_" + tag, { exact: true }).click();
+      await picker.getByLabel("引用方式").selectOption("original_facts");
+      await confirmLinkedImport(page);
       const draftId = new URL(page.url()).searchParams.get("draft");
       assert(draftId, "Expected draftId in URL after 作为卖点写入 Brief");
 
@@ -217,14 +219,14 @@ export function registerTier4Tests(registry) {
 
       await page.locator('input[data-entry="title"]').fill(`夏季新品实测_${tag}`);
       await page.locator("#creation-panel-2 textarea").first().fill(`夏季新品正文_${tag}`);
-      await page.getByRole("button", { name: "保存草稿" }).click();
-      const saveDlg = page.locator("dialog[open]").filter({ hasText: /命名并保存草稿/ });
+      await page.getByRole("button", { name: "保存版本" }).click();
+      const saveDlg = page.locator("dialog[open]").filter({ hasText: /命名并保存版本/ });
       if ((await saveDlg.count()) > 0) {
         await saveDlg.locator("input").fill(`S2草稿_${tag}`);
         await saveDlg.getByRole("button", { name: "命名并保存" }).click();
         await saveDlg.waitFor({ state: "hidden", timeout: 10_000 });
       }
-      await waitFor(async () => (await page.locator("#creation-panel-2").innerText()).includes("已保存"), 10_000);
+      await page.getByText("版本已保存", { exact: true }).waitFor({ timeout: 10_000 });
 
       await page.getByRole("button", { name: "进入定稿" }).click();
       const finDlg = page.locator('dialog[open][aria-labelledby="final-title"]');
@@ -479,14 +481,14 @@ export function registerTier4Tests(registry) {
       // Deterministic check 4: Manuscript edit, save, and finalize
       await page.locator('input[data-entry="title"]').fill(`Pi协同定稿_${tag}`);
       await page.locator("#creation-panel-2 textarea").first().fill(`Pi协同正文_${tag}`);
-      await page.getByRole("button", { name: "保存草稿" }).click();
-      const saveDlg = page.locator("dialog[open]").filter({ hasText: /命名并保存草稿/ });
+      await page.getByRole("button", { name: "保存版本" }).click();
+      const saveDlg = page.locator("dialog[open]").filter({ hasText: /命名并保存版本/ });
       if ((await saveDlg.count()) > 0) {
         await saveDlg.locator("input").fill(`S6草稿_${tag}`);
         await saveDlg.getByRole("button", { name: "命名并保存" }).click();
         await saveDlg.waitFor({ state: "hidden", timeout: 10_000 });
       }
-      await waitFor(async () => (await page.locator("#creation-panel-2").innerText()).includes("已保存"), 10_000);
+      await page.getByText("版本已保存", { exact: true }).waitFor({ timeout: 10_000 });
       await page.getByRole("button", { name: "进入定稿" }).click();
       const finDlg = page.locator('dialog[open][aria-labelledby="final-title"]');
       await finDlg.waitFor({ state: "visible", timeout: 8_000 });

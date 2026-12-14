@@ -54,6 +54,7 @@ import { LibraryPicker } from "./LibraryPicker";
 import { MediaCarousel, type MediaSelection } from "./MediaCarousel";
 import { ResizableColumns } from "./ResizableColumns";
 import { XhsPreview } from "./XhsPreview";
+import { briefPrompt } from "./pi/composer-draft";
 import { PiPanel, type PiPanelHandle } from "./pi/PiPanel";
 import { useCreation } from "./use-creation";
 import { ConflictDialog, DraftDialog } from "./WorkspaceOverlays";
@@ -179,7 +180,8 @@ function Brief({
   step,
   setStep,
   change,
-  submit,
+  analyze,
+  fillBrief,
   pinned,
   onTogglePin,
   onClose,
@@ -196,7 +198,8 @@ function Brief({
   step: number;
   setStep: (step: number) => void;
   change: (values: Partial<Settings>) => void;
-  submit: (kind: "analyze" | "generate") => void;
+  analyze: () => void;
+  fillBrief: () => void;
   pinned?: boolean;
   onTogglePin?: () => void;
   onClose?: () => void;
@@ -241,11 +244,9 @@ function Brief({
         ? "正在生成笔记"
         : assistantWaitHint
           ? assistantWaitHint
-          : rewrite && !analysis
+          : rewrite && !analysis?.length
             ? (s.reference.trim() ? "先解析参考笔记，再开始仿写" : "先选择或粘贴一篇参考笔记")
-            : !rewrite && !s.topic.trim()
-              ? "填写主题后即可生成"
-              : "";
+            : "";
   const sourceNames = { tracked: "从追踪选取", paste: "粘贴笔记", keyword: "关键词" } as const;
   const sourceKeys = Object.keys(sourceNames) as Settings["source"][];
   const activeSourceIndex = Math.max(0, sourceKeys.indexOf(s.source));
@@ -517,7 +518,7 @@ function Brief({
             </button>
           )}
           {onClose && !pinned && (
-            <button type="button" className={styles.iconBtn} title="关闭 Brief 抽屉" aria-label="关闭 Brief 抽屉" onClick={onClose}>
+            <button type="button" className={styles.dialogClose} title="关闭 Brief 抽屉" aria-label="关闭 Brief 抽屉" onClick={onClose}>
               <X size={15} aria-hidden="true" />
             </button>
           )}
@@ -692,7 +693,7 @@ function Brief({
                 type="button"
                 className={styles.tonal}
                 disabled={!s.reference.trim() || !config?.active.text || analyzing}
-                onClick={() => submit("analyze")}
+                onClick={analyze}
               >
                 {analyzing ? (
                   <>
@@ -757,7 +758,6 @@ function Brief({
               <div className={styles.steps} ref={stepNav} role="group" aria-label="原创设置步骤">
                 {steps.map((name, index) => (
                   <button type="button" key={name} aria-current={index === step ? "step" : undefined} onClick={() => navigateStep(index)}>
-                    <span>{index + 1}</span>
                     {name}
                   </button>
                 ))}
@@ -870,10 +870,10 @@ function Brief({
           className={styles.berryActionBtn}
           disabled={busy || (Boolean(reason) && !resolveBeforeRewrite)}
           aria-describedby={reason ? hintId : undefined}
-          onClick={() => submit("generate")}
+          onClick={fillBrief}
         >
           <Sparkles size={15} aria-hidden="true" />
-          {rewrite ? "开始仿写" : "生成笔记"}
+          填入对话框
         </button>
       </footer>
       {extGuideOpen && <ExtensionGuide mode="drawer" onClose={() => setExtGuideOpen(false)} />}
@@ -885,7 +885,8 @@ function Editor({
   data,
   busy,
   state,
-  manualSaved,
+  named,
+  retrySave,
   final,
   finalId,
   runs,
@@ -920,7 +921,8 @@ function Editor({
   data: Data;
   busy: boolean;
   state: string;
-  manualSaved: boolean;
+  named: boolean;
+  retrySave: () => void;
   final: boolean;
   finalId?: string | null;
   runs: Run[];
@@ -968,15 +970,9 @@ function Editor({
         : !data.body.trim()
           ? "还需要填写正文"
           : "";
-  const saved = state === "已保存" && manualSaved;
-  const saveStatus =
-    state === "未保存"
-      ? "工作稿同步失败"
-      : state === "保存中…"
-        ? "正在同步…"
-        : saved
-          ? "已保存"
-          : "未手动保存";
+  const saveStatus = state === "已保存"
+    ? (named ? "已自动保存" : "命名后加入草稿")
+    : state === "未保存" ? "保存失败" : state === "待保存" ? "等待保存…" : state;
   const segIndex = viewMode === "edit" ? 0 : viewMode === "preview" ? 1 : 2;
   const hasFormattingTools = canvasPrefs.emojis.length > 0 || canvasPrefs.snippets.length > 0;
 
@@ -1001,16 +997,6 @@ function Editor({
             <FileText size={15} aria-hidden="true" />
             <span>稿纸画布</span>
           </h2>
-          {reopenConflict ? (
-            <button type="button" className={styles.conflictChip} onClick={reopenConflict}>
-              待处理冲突
-            </button>
-          ) : (
-            <span className={styles.meta} data-save-error={state === "未保存"} role="status">
-              {saved && <Check size={12} aria-hidden="true" />}
-              {saveStatus}
-            </span>
-          )}
         </div>
 
         <div className={styles.panelHeadActions}>
@@ -1268,24 +1254,33 @@ function Editor({
       </div>
 
       <footer className={styles.editorFoot}>
-        {missing && (
-          <p className={styles.actionHint} id={hintId}>
-            {missing}
-          </p>
-        )}
+        <div className={styles.saveInfo}>
+          {reopenConflict ? (
+            <button type="button" className={styles.conflictChip} onClick={reopenConflict}>
+              待处理冲突
+            </button>
+          ) : (
+            <span className={styles.saveStatus} data-save-error={state === "未保存"} role="status">
+              {named && state === "已保存" && <Check size={13} aria-hidden="true" />}
+              {saveStatus}
+              {state === "未保存" && <button type="button" disabled={busy} onClick={retrySave}>重试</button>}
+            </span>
+          )}
+          {missing && <p className={styles.actionHint} id={hintId}>{missing}</p>}
+        </div>
         <div className={styles.editorActions}>
           <button type="button" className={styles.quiet} disabled={busy || !canRegenerate} title={regenerateHint} onClick={regenerate}>
             <RotateCcw size={14} aria-hidden="true" />
             重新生成
           </button>
-          <button type="button" className={!saved ? styles.primary : styles.quiet} disabled={busy} onClick={save}>
+          <button type="button" className={styles.quiet} disabled={busy || Boolean(reopenConflict)} onClick={save}>
             <Bookmark size={14} aria-hidden="true" />
-            保存草稿
+            保存版本
           </button>
           <button
             type="button"
-            className={!saved ? styles.quiet : (final ? styles.tonal : styles.primary)}
-            disabled={busy || Boolean(missing)}
+            className={final ? styles.tonal : styles.primary}
+            disabled={busy || Boolean(missing) || Boolean(reopenConflict)}
             aria-describedby={missing ? hintId : undefined}
             onClick={check}
           >
@@ -1458,11 +1453,11 @@ export function CreationWorkspace() {
   }, [draft, work.runs]);
 
   useEffect(() => {
-    if (!pendingPiPrompt.current || !piPanel.current) return;
+    if (!piStatus.ready || !pendingPiPrompt.current || !piPanel.current) return;
     const prompt = pendingPiPrompt.current;
     pendingPiPrompt.current = null;
-    piPanel.current.send(prompt);
-  }, [draft?.id]);
+    piPanel.current.prefill(prompt);
+  }, [draft?.id, piStatus.ready]);
 
   const change = (patch: Partial<Settings>) => {
     if (draft) work.edit({ settings: { ...draft.data.settings, ...patch } });
@@ -1472,16 +1467,16 @@ export function CreationWorkspace() {
     setFocus({ target, fallback });
   }, []);
 
-  const sendToPi = useCallback(
+  const prefillPi = useCallback(
     (prompt: string) => {
-      focusEntry("conversation");
-      if (!piPanel.current) {
+      focusEntry("conversation-input");
+      if (!piPanel.current || !piStatus.ready) {
         pendingPiPrompt.current = prompt;
         return;
       }
-      piPanel.current.send(prompt);
+      piPanel.current.prefill(prompt);
     },
-    [focusEntry],
+    [focusEntry, piStatus.ready],
   );
 
   const showBrief = useCallback(() => {
@@ -1501,25 +1496,40 @@ export function CreationWorkspace() {
     setOpenPrefilledBrief(false);
   }, [openPrefilledBrief, setOpenPrefilledBrief, showBrief]);
 
-  async function submit(kind: "analyze" | "generate", prompt?: string) {
-    if (kind === "generate" && draft?.data.settings.mode === "rewrite" && work.conflict) {
-      setDismissedConflict(0);
-      return false;
+  function fillBrief() {
+    if (!draft || !piPanel.current) return;
+    const settings = draft.data.settings;
+    if (settings.mode === "rewrite") {
+      if (work.conflict) {
+        setDismissedConflict(0);
+        return;
+      }
+      const analysis = work.runs.findLast(run => run.kind === "analyze" && run.reference === settings.reference);
+      if (!settings.reference.trim() || !analysis?.result?.analysis?.length) {
+        setStep(0);
+        showBrief();
+        return;
+      }
     }
-    if (kind === "generate" && piPanel.current) {
-      if (!prompt && draft?.data.settings.mode === "original" && !draft.data.settings.topic.trim() && hasNoteContent) {
-        sendToPi("基于当前笔记内容，重新生成一版更适合小红书传播的标题、正文与话题标签。");
+    if (!briefPinned) setBriefOpen(false);
+    focusEntry("conversation-input");
+    piPanel.current.prefill(briefPrompt(settings), true);
+  }
+
+  function regenerate() {
+    if (draft?.data.settings.mode === "rewrite" && work.conflict) {
+      setDismissedConflict(0);
+      return;
+    }
+    if (piPanel.current) {
+      if (draft?.data.settings.mode === "original" && !draft.data.settings.topic.trim() && hasNoteContent) {
+        piPanel.current.send("基于当前笔记内容，重新生成一版更适合小红书传播的标题、正文与话题标签。");
       } else {
         piPanel.current.generate();
         focusEntry("conversation");
       }
       if (!briefPinned) setBriefOpen(false);
-      return true;
     }
-    if (kind === "analyze") {
-      return work.submit(prompt);
-    }
-    return false;
   }
 
   const workRef = useRef(work);
@@ -1562,7 +1572,14 @@ export function CreationWorkspace() {
     [work.runs],
   );
 
-  const busy = work.busy || work.loading;
+  const busy = work.busy || work.loading || work.editLocked;
+
+  async function saveVersion(name?: string) {
+    if (!await work.save(name)) return;
+    if (name) setDraftPrompt(null);
+    pushToast({ tone: "success", message: "版本已保存", durationMs: 2200 });
+  }
+
   const isAdmin = Boolean(work.config?.admin);
 
   const bridgeCallbacksRef = useRef({
@@ -1584,7 +1601,7 @@ export function CreationWorkspace() {
       const c = workRef.current.cursor;
       if (c) void workRef.current.loadList(q, c);
     },
-    sendQuickPrompt: sendToPi,
+    sendQuickPrompt: prefillPi,
     refreshPiSession: async () => {
       await piPanel.current?.refreshSession();
     },
@@ -1608,7 +1625,7 @@ export function CreationWorkspace() {
       const c = workRef.current.cursor;
       if (c) void workRef.current.loadList(q, c);
     },
-    sendQuickPrompt: sendToPi,
+    sendQuickPrompt: prefillPi,
     refreshPiSession: async () => {
       await piPanel.current?.refreshSession();
     },
@@ -1692,7 +1709,7 @@ export function CreationWorkspace() {
       </button>}
       {draft?.savedAt && (
         <button type="button" className={styles.borderlessToolbarBtn} disabled={busy} title="恢复到上次手动保存的版本" onClick={() => setDraftPrompt({ kind: "restore" })}>
-          恢复保存
+          恢复版本
         </button>
       )}
     </div>
@@ -1717,7 +1734,8 @@ export function CreationWorkspace() {
       step={step}
       setStep={setStep}
       change={change}
-      submit={submit}
+      analyze={() => void work.submit()}
+      fillBrief={fillBrief}
       pinned={briefPinned}
       onTogglePin={() => {
         const next = !briefPinned;
@@ -1776,6 +1794,7 @@ export function CreationWorkspace() {
                 headerActions={headerActions}
                 onRename={() => openNamePrompt("rename")}
                 onOpenBrief={showBrief}
+                onFillBrief={fillBrief}
                 briefMode={briefSettings?.mode}
                 briefOpen={briefOpen}
                 briefPinned={briefPinned}
@@ -1824,7 +1843,8 @@ export function CreationWorkspace() {
                 state={work.state}
                 final={Boolean(work.finalId)}
                 finalId={work.finalId}
-                manualSaved={Boolean(draft.savedAt) && !work.manualDirty}
+                named={Boolean(draft.name)}
+                retrySave={() => void work.sync()}
                 runs={work.runs}
                 revision={draft.revision}
                 dirty={work.dirty}
@@ -1864,7 +1884,7 @@ export function CreationWorkspace() {
                   }
                 }}
                 save={() => {
-                  if (draft.name) void work.save();
+                  if (draft.name) void saveVersion();
                   else openNamePrompt("save");
                 }}
                 check={() => {
@@ -1873,11 +1893,11 @@ export function CreationWorkspace() {
                 }}
                 canRegenerate={canRegenerate && !assistantBusy}
                 regenerateHint={assistantWaitHint || undefined}
-                regenerate={() => void submit("generate")}
+                regenerate={regenerate}
                 canCover={generationReady && !assistantBusy}
                 coverHint={assistantWaitHint || undefined}
                 quickCover={() =>
-                  sendToPi(`请结合当前笔记内容，为这篇小红书笔记设计并生成 1 张 3:4 封面图。${visualStylePrompt ? `视觉风格偏好：${visualStylePrompt}` : ""}`)
+                  prefillPi(`请结合当前笔记内容，为这篇小红书笔记设计并生成 1 张封面图。${visualStylePrompt ? `视觉风格偏好：${visualStylePrompt}` : ""}`)
                 }
               />
             </section>,
@@ -1931,7 +1951,7 @@ export function CreationWorkspace() {
                 : draftPrompt.kind === "restore"
                   ? "恢复手动保存的版本？"
                   : draftPrompt.kind === "save"
-                    ? "命名并保存草稿"
+                    ? "命名并保存版本"
                     : "删除草稿？"
           }
           busy={busy}
@@ -1948,9 +1968,7 @@ export function CreationWorkspace() {
                     if (done) setDraftPrompt(null);
                   });
                 } else if (draftPrompt.kind === "save") {
-                  void work.save(trimmedName).then((done) => {
-                    if (done) setDraftPrompt(null);
-                  });
+                  void saveVersion(trimmedName);
                 } else {
                   void openDraft({ name: trimmedName });
                 }
@@ -1982,7 +2000,7 @@ export function CreationWorkspace() {
           )}
           {draftPrompt.kind === "restore" && (
             <>
-              <p>恢复后将放弃这份工作稿里尚未手动保存的编辑。</p>
+              <p>笔记名和内容将恢复到上次手动保存的版本。之后的修改会丢失，包括已自动保存的修改。</p>
               <div className={styles.dialogActions}>
                 <button type="button" disabled={busy} onClick={() => setDraftPrompt(null)}>
                   返回编辑
@@ -2035,7 +2053,12 @@ export function CreationWorkspace() {
       <dialog className={styles.dialog} ref={review} onCancel={work.closeReview} aria-labelledby="final-title">
         {work.review && (
           <>
-            <h2 id="final-title">定稿检查</h2>
+            <div className={styles.dialogHeading}>
+              <h2 id="final-title">定稿检查</h2>
+              <button type="button" className={styles.dialogClose} aria-label="关闭" disabled={busy} onClick={work.closeReview}>
+                <X size={17} aria-hidden="true" />
+              </button>
+            </div>
             <p className={styles.finalTitle}>{draft?.data.title || "未命名笔记"}</p>
             <p>
               {count(draft?.data.body ?? "")} 字 · {draft?.data.tags.length ?? 0} 个标签 · {work.review.hasCover ? "已有封面" : "未添加封面"}

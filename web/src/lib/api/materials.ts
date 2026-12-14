@@ -80,6 +80,7 @@ export const materialsApi = {
     folderId?: string;
     tag?: string;
     sort?: MaterialSort;
+    page?: number;
     cursor?: string;
     limit?: number;
   }) => {
@@ -89,6 +90,7 @@ export const materialsApi = {
     if (params?.folderId) query.set("folderId", params.folderId);
     if (params?.tag?.trim()) query.set("tag", params.tag.trim());
     if (params?.sort) query.set("sort", params.sort);
+    if (params?.page) query.set("page", String(params.page));
     if (params?.cursor) query.set("cursor", params.cursor);
     if (params?.limit !== undefined) query.set("limit", String(params.limit));
     const qs = query.toString();

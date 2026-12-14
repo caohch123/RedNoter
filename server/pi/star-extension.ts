@@ -1,3 +1,5 @@
+import { rates } from "../credit-rates.js";
+import { imageRatioResolver } from "./image-ratio.js";
 import { z } from "zod";
 import type { ExtensionAPI, ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { cardSpecSchema, type CardSpec } from "../card-renderer.js";
@@ -58,7 +60,7 @@ export type StarBridge = {
     signal?: AbortSignal,
   ): Promise<AskUserAnswer>;
   confirmPlan?(input: { title: string; steps: string[] }, signal?: AbortSignal): Promise<string[] | null>;
-  /** 批量把结构化卡片（单词卡/清单/对比/金句/定制HTML）渲染为 3:4 PNG 配图。 */
+  /** 批量把结构化卡片（单词卡/清单/对比/金句/定制HTML）渲染为 PNG 配图。 */
   renderCards?(input: { cards: CardSpec[]; requestId: string }): Promise<MediaBatchResult>;
   /** 调用百炼异步生成写实/氛围/艺术配图。 */
   generateImages?(approval: PiImageApproval): Promise<MediaBatchResult>;
@@ -99,7 +101,7 @@ const askParamsSchema = z.object({
 
 const renderCardsParamsSchema = z.object({
   cards: z.array(cardSpecSchema).min(1).max(9)
-    .describe("1–9 张 3:4 (1080×1440) 知识文字卡片定义。支持 vocab（单词/音标/释义/例句）、list（清单）、compare（对比）、quote（金句封面）、html（安全自定义 HTML/CSS）五种模板与 cream/mint/ink/night 配色。"),
+    .describe("1–9 张知识文字卡片定义。支持 vocab（单词/音标/释义/例句）、list（清单）、compare（对比）、quote（金句封面）、html（安全自定义 HTML/CSS）五种模板与 cream/mint/ink/night 配色。"),
 });
 
 const generateImagesParamsSchema = z.object({
@@ -151,6 +153,8 @@ const importMaterialParamsSchema = z.object({
  * - 计划审批（star_confirm_plan，映射成确认卡片）。
  */
 export function createStarExtension(bridge: StarBridge) {
+  const resolveRatio = imageRatioResolver(() => bridge.currentTurn?.());
+  const noRatio = { content: [{ type: "text" as const, text: "未确认图片比例，本次没有生成图片。请等待用户重新发起。" }], details: undefined };
   const read = async () => bridge.currentTurn?.()?.note ?? await bridge.readNote();
   let sourceTurn: string | undefined;
   const sources = new Map<string, WebSource>();
@@ -330,23 +334,27 @@ export function createStarExtension(bridge: StarBridge) {
         name: "star_render_cards",
         label: "生成文字卡片配图",
         description:
-          "把单词+音标+中文释义、干货清单、双栏对比、金句大字封面或自定义安全 HTML 排版批量渲染为 1080×1440 (3:4) 清晰 PNG 图片（单次 1–9 张，零费用且音标文字 100% 准确）。"
-          + "只要用户需要单词卡、文字卡片、干货清单图、对比图、文字封面，就直接调用此工具出图；无需为此额外发确认卡。",
+          "把单词+音标+中文释义、干货清单、双栏对比、金句大字封面或自定义安全 HTML 排版批量渲染为清晰 PNG 图片（单次 1–9 张，零费用且音标文字 100% 准确）。"
+          + "只要用户需要单词卡、文字卡片、干货清单图、对比图、文字封面，调用此工具。未指定比例时工具会先询问，卡片内容过多时精简或拆分后重试。",
         parameters: schema(renderCardsParamsSchema),
-        promptSnippet: "star_render_cards: 批量渲染 3:4 高清文字卡片 / 单词音标卡 PNG",
-        execute: async (_id: string, params: unknown) => {
+        promptSnippet: "star_render_cards: 批量渲染高清文字卡片 / 单词音标卡 PNG",
+        execute: async (_id: string, params: unknown, signal?: AbortSignal, _onUpdate?: unknown,
+          ctx?: { ui?: Pick<ExtensionUIContext, "select"> }) => {
           if (!bridge.renderCards) throw new Error("当前会话未启用卡片渲染能力");
           const input = renderCardsParamsSchema.parse(params);
+          const selection = await resolveRatio(input.cards, ctx?.ui, signal);
+          if (!selection) return noRatio;
           const batch = await bridge.renderCards({
-            cards: input.cards,
+            cards: selection.items,
             requestId: crypto.randomUUID(),
           });
+          selection.remember();
           return {
             content: [{
               type: "text" as const,
               text: JSON.stringify({
                 ...batch,
-                note: `已生成 ${batch.items.length} 张 3:4 卡片配图并在中栏展示预览；用户可单张加入或点击「全部加入配图」/「设为封面」。`,
+                note: `已生成 ${batch.items.length} 张卡片配图并在中栏展示预览；用户可单张加入或点击「全部加入配图」/「设为封面」。`,
               }),
             }],
             details: undefined,
@@ -364,22 +372,26 @@ export function createStarExtension(bridge: StarBridge) {
         parameters: schema(generateImagesParamsSchema),
         promptSnippet: "star_generate_images: 向用户提出具体的付费生图方案，确认后生成配图",
         execute: async (id: string, params: unknown, signal?: AbortSignal, _onUpdate?: unknown,
-          ctx?: { ui?: Pick<ExtensionUIContext, "confirm"> }) => {
+          ctx?: { ui?: Pick<ExtensionUIContext, "confirm" | "select"> }) => {
           if (!bridge.generateImages) throw new Error("当前会话未启用 AI 生图能力");
-          const { items } = generateImagesParamsSchema.parse(params);
+          const input = generateImagesParamsSchema.parse(params);
           const turn = bridge.currentTurn?.();
           if (!turn?.requestId || !turn.sessionId || !ctx?.ui) throw new Error("无法为当前请求显示付费确认，请重新发送生图请求");
           const { sessionId, requestId: turnRequestId } = turn;
+          const selection = await resolveRatio(input.items, ctx.ui, signal);
+          if (!selection) return noRatio;
+          const { items } = selection;
           const description = items.map(({ label, ratio, prompt }, index) =>
             `${index + 1}. ${label}（${ratio}）\n${prompt}`).join("\n\n");
           const approved = await ctx.ui.confirm(`确认生成 ${items.length} 张 AI 配图`,
-            `此操作将消耗百炼额度。\n\n${description}`, { signal, timeout: 120_000 });
+            `预计消耗 ${items.length * rates.image} 积分（每张 ${rates.image} 积分），并使用百炼额度。\n\n${description}`, { signal, timeout: 120_000 });
           const current = bridge.currentTurn?.();
           if (approved !== true || signal?.aborted || current?.requestId !== turnRequestId || current.sessionId !== sessionId) {
             return { content: [{ type: "text" as const, text: "用户未确认当前生图方案，未提交付费任务。" }], details: undefined };
           }
           const batch = await bridge.generateImages({ items, sessionId, turnRequestId, revision: turn.note.revision,
             approvalId: piImageApprovalId(bridge.draftId, sessionId, turnRequestId, id) });
+          selection.remember();
           return {
             content: [{
               type: "text" as const,
@@ -654,7 +666,7 @@ export const starSystemPrompt = () => `你是摘星创作台里的小红书笔�
 - **联网搜索与网页查证规则**：当用户需要查找最新热点、行业趋势、客观产品参数、竞品卖点或发来普通网页链接时，直接调用 \`star_web_search\`（搜索）或 \`star_fetch_webpage\`（读正文）获取真实信息；绝不要用终端命令抓取或声称无法联网。注意区分「公开联网资料」与「用户个人亲测经历」，不要把搜到的参数写成用户的实测体验。
 - **素材库与话题库联动规则**：当用户提到引用自己保存的素材、标题库、卖点库或追踪的话题笔记时，先调用 \`star_search_materials\` 或 \`star_search_topics\` 检索真实条目，再按需用 \`star_import_material\` 将选定条目写入当前工作区或设为参考/卖点；并用 \`read\` 读取工作区 \`materials/\` 下的完整 Markdown 后再创作。
 - **配图与卡片双引擎规则（只要用户要求图片/卡片/封面，就必须真实调用配图工具，不能只写文字说「图1放什么」）**：
-  1. **文字知识卡片 / 单词音标卡 / 干货清单 / 对比 / 金句图 → 优先调用 \`star_render_cards\`**：直接渲染 1080×1440 (3:4) 高清 PNG（音标和中文排版 100% 精准、即时出图）。内容确定后可直接与 \`star_stage_note\` 一起调用出图，不需要额外弹确认卡。
+  1. **文字知识卡片 / 单词音标卡 / 干货清单 / 对比 / 金句图 → 优先调用 \`star_render_cards\`**：支持 3:4、1:1、16:9。所有新静态图都按用户当次明确指定的比例生成，封面和内页可分别指定。没说比例就省略 ratio，工具会先在对话中让用户选择，不要擅自预设或重复询问。取消后停止出图。仅写文案时不询问。
   2. **写实摄影 / 产品实拍 / 生活氛围 / 艺术插画 → 调用 \`star_generate_images\`**：工具会展示每张图的画面方案、张数和比例，由用户点击确认后提交付费任务。用户只要构图建议时，先给方案文字，等用户要求生成再调用。文字密集的卡片使用本地卡片渲染。
   3. **严禁空头支票**：没有实际成功调用 \`star_render_cards\`、\`star_generate_images\` 或 \`star_generate_video\` 之前，绝不要声称「图片/视频已生成」或「请在右侧查看」；生图或视频任务发起后，提醒用户在中栏预览卡片点击「全部加入配图」「设为封面」或「设为笔记视频」。
 - **AI 视频生成规则（只要用户要求生成视频/动图/短视频，就应主动用 \`star_generate_video\` 提出方案并弹窗确认）**：

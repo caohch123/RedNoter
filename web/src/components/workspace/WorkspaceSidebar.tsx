@@ -5,7 +5,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   Check,
-  ChevronRight,
+  FolderClosed,
+  FolderOpen,
   Compass,
   FolderHeart,
   MessageSquare,
@@ -39,12 +40,30 @@ const MODULE_ICONS: Record<string, typeof PenTool> = {
 };
 
 
+function ScrollingName({ label }: { label: string }) {
+  const viewport = useRef<HTMLSpanElement>(null);
+  useEffect(() => {
+    const box = viewport.current;
+    const text = box?.firstElementChild;
+    if (!box || !text) return;
+    const observer = new ResizeObserver(() => {
+      const distance = Math.max(0, text.getBoundingClientRect().width - box.clientWidth);
+      box.toggleAttribute("data-overflow", distance > 1);
+      box.style.setProperty("--travel", `-${distance}px`);
+      box.style.setProperty("--duration", `${distance / 32}s`);
+    });
+    observer.observe(box);
+    observer.observe(text);
+    return () => observer.disconnect();
+  }, [label]);
+  return <span ref={viewport} className={styles.nameViewport}><span>{label}</span></span>;
+}
+
 export function WorkspaceSidebar() {
   const pathname = usePathname();
   const {
     sidebarCollapsed,
     toggleSidebar,
-    setCommandOpen,
     drafts,
     draftsLoading,
     draftDeleteError,
@@ -270,10 +289,11 @@ export function WorkspaceSidebar() {
             title={expanded ? "收起对话列表" : "展开对话列表"}
             onClick={(event) => {
               event.stopPropagation();
+              if (expanded) event.currentTarget.focus({ preventScroll: true });
               toggleDraftExpand(item.id);
             }}
           >
-            <ChevronRight size={13} aria-hidden="true" />
+            {expanded ? <FolderOpen size={16} aria-hidden="true" /> : <FolderClosed size={16} aria-hidden="true" />}
           </button>
           <button
             type="button"
@@ -283,7 +303,7 @@ export function WorkspaceSidebar() {
             title={item.title && item.title !== item.name ? `${item.name} · ${item.title}` : item.name}
             onClick={() => selectDraft(item.id)}
           >
-            <span className={styles.draftName}>{item.name || "未命名笔记"}</span>
+            <ScrollingName label={item.name || "未命名笔记"} />
           </button>
           <div className={styles.draftActions}>
             <button
@@ -327,139 +347,142 @@ export function WorkspaceSidebar() {
           </div>
         </div>
 
-        {expanded && (sessionState?.error || (sessionState?.loading && !sessionState.loaded) || draftSessions.length > 0) && (
-          <div className={styles.sessionTree} role="region" aria-label={`${item.name || "未命名笔记"} 的对话列表`}>
-            {sessionState?.error && (
-              <p className={styles.sessionError} role="alert">{sessionState.error}</p>
-            )}
-            {sessionState?.loading && !sessionState.loaded && (
-              <div className={styles.sessionHint}>正在读取对话…</div>
-            )}
-            {draftSessions.map((sessionItem) => {
-              const displayLabel = sessionItem.label || (sessionItem.active ? "当前对话" : "历史对话");
-              const isRenaming = renamingSession?.draftId === item.id && renamingSession.sessionId === sessionItem.id;
-              const isConfirmingDelete = confirmDeleteSession?.draftId === item.id && confirmDeleteSession.sessionId === sessionItem.id;
-              const itemBusy = Boolean(sessionActionBusy);
+        {(sessionState?.error || (sessionState?.loading && !sessionState.loaded) || draftSessions.length > 0) && (
+          <div className={styles.sessionTree} inert={!expanded} aria-hidden={!expanded} data-expanded={expanded} role="region" aria-label={`${item.name || "未命名笔记"} 的对话列表`}>
+            <div className={styles.sessionRows}>
+              {sessionState?.error && (
+                <p className={styles.sessionError} role="alert">{sessionState.error}</p>
+              )}
+              {sessionState?.loading && !sessionState.loaded && (
+                <div className={styles.sessionHint}>正在读取对话…</div>
+              )}
+              {draftSessions.map((sessionItem, index) => {
+                const displayLabel = sessionItem.label || (sessionItem.active ? "当前对话" : "历史对话");
+                const isRenaming = renamingSession?.draftId === item.id && renamingSession.sessionId === sessionItem.id;
+                const isConfirmingDelete = confirmDeleteSession?.draftId === item.id && confirmDeleteSession.sessionId === sessionItem.id;
+                const itemBusy = Boolean(sessionActionBusy);
 
-              return (
-                <div
-                  key={sessionItem.id}
-                  className={styles.sessionItem}
-                  data-active={sessionItem.active ? "true" : undefined}
-                >
-                  {isRenaming ? (
-                    <form
-                      className={styles.sessionRenameForm}
-                      onSubmit={(event) => {
-                        event.preventDefault();
-                        void handleRenameSessionSubmit();
-                      }}
-                    >
-                      <input
-                        type="text"
-                        autoFocus
-                        maxLength={120}
-                        aria-label="重命名对话"
-                        className={styles.sessionRenameInput}
-                        value={renamingSession.value}
-                        disabled={itemBusy}
-                        onChange={(event) => setRenamingSession({ draftId: item.id, sessionId: sessionItem.id, value: event.target.value })}
-                        onKeyDown={(event) => {
-                          if (event.key === "Escape") {
-                            event.preventDefault();
-                            setRenamingSession(null);
-                          }
+                return (
+                  <div
+                    key={sessionItem.id}
+                    className={styles.sessionItem}
+                    style={{ transitionDelay: `${Math.min(expanded ? index : draftSessions.length - 1 - index, 7) * 18}ms` }}
+                    data-active={active && sessionItem.active ? "true" : undefined}
+                  >
+                    {isRenaming ? (
+                      <form
+                        className={styles.sessionRenameForm}
+                        onSubmit={(event) => {
+                          event.preventDefault();
+                          void handleRenameSessionSubmit();
                         }}
-                      />
-                      <button
-                        type="submit"
-                        className={styles.sessionActionBtn}
-                        disabled={itemBusy || !renamingSession.value.trim()}
-                        aria-label="保存对话名称"
-                        title="保存"
                       >
-                        <Check size={12} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.sessionActionBtn}
-                        disabled={itemBusy}
-                        aria-label="取消重命名"
-                        title="取消"
-                        onClick={() => setRenamingSession(null)}
-                      >
-                        <X size={12} aria-hidden="true" />
-                      </button>
-                    </form>
-                  ) : (
-                    <>
-                      <button
-                        type="button"
-                        className={styles.sessionSelectBtn}
-                        disabled={busy || itemBusy}
-                        title={displayLabel}
-                        onClick={() => void handleSelectSession(item.id, sessionItem)}
-                      >
-                        <MessageSquare size={12} aria-hidden="true" />
-                        <span>{displayLabel}</span>
-                      </button>
-                      {isConfirmingDelete ? (
-                        <div className={styles.sessionConfirmActions}>
-                          <button
-                            type="button"
-                            className={styles.sessionConfirmBtn}
-                            disabled={busy || itemBusy}
-                            onClick={() => void handleDeleteSession(item.id, sessionItem)}
-                          >
-                            {sessionActionBusy === sessionItem.id ? "删除中" : "确认"}
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.sessionConfirmCancel}
-                            disabled={itemBusy}
-                            onClick={() => setConfirmDeleteSession(null)}
-                          >
-                            取消
-                          </button>
-                        </div>
-                      ) : (
-                        <div className={styles.sessionRowActions}>
-                          <button
-                            type="button"
-                            className={styles.sessionActionBtn}
-                            disabled={busy || itemBusy}
-                            title="重命名对话"
-                            aria-label={`重命名对话 ${displayLabel}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              setConfirmDeleteSession(null);
-                              setRenamingSession({ draftId: item.id, sessionId: sessionItem.id, value: displayLabel });
-                            }}
-                          >
-                            <Pencil size={11} aria-hidden="true" />
-                          </button>
-                          <button
-                            type="button"
-                            className={styles.sessionActionBtn}
-                            data-danger="true"
-                            disabled={busy || itemBusy}
-                            title="删除对话"
-                            aria-label={`删除对话 ${displayLabel}`}
-                            onClick={(event) => {
-                              event.stopPropagation();
+                        <input
+                          type="text"
+                          autoFocus
+                          maxLength={120}
+                          aria-label="重命名对话"
+                          className={styles.sessionRenameInput}
+                          value={renamingSession.value}
+                          disabled={itemBusy}
+                          onChange={(event) => setRenamingSession({ draftId: item.id, sessionId: sessionItem.id, value: event.target.value })}
+                          onKeyDown={(event) => {
+                            if (event.key === "Escape") {
+                              event.preventDefault();
                               setRenamingSession(null);
-                              setConfirmDeleteSession({ draftId: item.id, sessionId: sessionItem.id });
-                            }}
-                          >
-                            <Trash2 size={11} aria-hidden="true" />
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-                </div>
-              );
-            })}
+                            }
+                          }}
+                        />
+                        <button
+                          type="submit"
+                          className={styles.sessionActionBtn}
+                          disabled={itemBusy || !renamingSession.value.trim()}
+                          aria-label="保存对话名称"
+                          title="保存"
+                        >
+                          <Check size={12} aria-hidden="true" />
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.sessionActionBtn}
+                          disabled={itemBusy}
+                          aria-label="取消重命名"
+                          title="取消"
+                          onClick={() => setRenamingSession(null)}
+                        >
+                          <X size={12} aria-hidden="true" />
+                        </button>
+                      </form>
+                    ) : (
+                      <>
+                        <button
+                          type="button"
+                          className={styles.sessionSelectBtn}
+                          disabled={busy || itemBusy}
+                          title={displayLabel}
+                          onClick={() => void handleSelectSession(item.id, sessionItem)}
+                        >
+                          <MessageSquare size={12} aria-hidden="true" />
+                          <ScrollingName label={displayLabel} />
+                        </button>
+                        {isConfirmingDelete ? (
+                          <div className={styles.sessionConfirmActions}>
+                            <button
+                              type="button"
+                              className={styles.sessionConfirmBtn}
+                              disabled={busy || itemBusy}
+                              onClick={() => void handleDeleteSession(item.id, sessionItem)}
+                            >
+                              {sessionActionBusy === sessionItem.id ? "删除中" : "确认"}
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.sessionConfirmCancel}
+                              disabled={itemBusy}
+                              onClick={() => setConfirmDeleteSession(null)}
+                            >
+                              取消
+                            </button>
+                          </div>
+                        ) : (
+                          <div className={styles.sessionRowActions}>
+                            <button
+                              type="button"
+                              className={styles.sessionActionBtn}
+                              disabled={busy || itemBusy}
+                              title="重命名对话"
+                              aria-label={`重命名对话 ${displayLabel}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setConfirmDeleteSession(null);
+                                setRenamingSession({ draftId: item.id, sessionId: sessionItem.id, value: displayLabel });
+                              }}
+                            >
+                              <Pencil size={11} aria-hidden="true" />
+                            </button>
+                            <button
+                              type="button"
+                              className={styles.sessionActionBtn}
+                              data-danger="true"
+                              disabled={busy || itemBusy}
+                              title="删除对话"
+                              aria-label={`删除对话 ${displayLabel}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setRenamingSession(null);
+                                setConfirmDeleteSession({ draftId: item.id, sessionId: sessionItem.id });
+                              }}
+                            >
+                              <Trash2 size={11} aria-hidden="true" />
+                            </button>
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
           </div>
         )}
       </div>

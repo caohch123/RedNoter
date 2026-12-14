@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { CurrentUserProvider } from "@/components/workspace/CurrentUser";
 import { UserPreferencesProvider } from "@/components/workspace/UserPreferencesContext";
 import { WorkspaceShellProvider } from "@/components/workspace/WorkspaceShellContext";
+import { WorkspaceHead } from "@/components/workspace/WorkspaceHead";
 import { WorkspaceSidebar } from "@/components/workspace/WorkspaceSidebar";
 import styles from "./layout.module.css";
 
@@ -18,6 +19,7 @@ export default function WorkspaceLayout({ children }: LayoutProps<"/workspace">)
       <UserPreferencesProvider>
         <WorkspaceShellProvider>
           <div className={styles.shell}>
+            <WorkspaceHead />
             <WorkspaceSidebar />
             <div className={styles.stage}>{children}</div>
           </div>

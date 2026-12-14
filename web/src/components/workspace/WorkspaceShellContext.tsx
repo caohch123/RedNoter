@@ -72,6 +72,14 @@ type ShellContextValue = {
 const SIDEBAR_KEY = "zhaixing.workspace.sidebarCollapsed";
 const SIDEBAR_EVENT = "zhaixing-workspace-sidebar";
 
+const narrowQuery = "(max-width: 899px)";
+
+function subscribeNarrowScreen(onChange: () => void) {
+  const screen = window.matchMedia(narrowQuery);
+  screen.addEventListener("change", onChange);
+  return () => screen.removeEventListener("change", onChange);
+}
+
 function readSidebarCollapsed(): boolean {
   try {
     return window.localStorage.getItem(SIDEBAR_KEY) === "1";
@@ -107,7 +115,11 @@ export function WorkspaceShellProvider({ children }: { children: ReactNode }) {
   const user = useCurrentUser();
   const router = useRouter();
   const pathname = usePathname();
-  const sidebarCollapsed = useSyncExternalStore(subscribeSidebar, readSidebarCollapsed, () => false);
+  const desktopCollapsed = useSyncExternalStore(subscribeSidebar, readSidebarCollapsed, () => false);
+  const narrow = useSyncExternalStore(subscribeNarrowScreen, () => window.matchMedia(narrowQuery).matches, () => false);
+  const compactPublish = pathname === "/workspace/publish" && narrow;
+  const [compactCollapsed, setCompactCollapsed] = useState(true);
+  const sidebarCollapsed = compactPublish ? compactCollapsed : desktopCollapsed;
   const [commandOpen, setCommandOpen] = useState(false);
   const [bridge, setBridge] = useState<CreationBridge | null>(null);
   const bridgeRef = useRef<CreationBridge | null>(null);
@@ -156,12 +168,13 @@ export function WorkspaceShellProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setSidebarCollapsed = useCallback((collapsed: boolean) => {
-    writeSidebarCollapsed(collapsed);
-  }, []);
+    if (compactPublish) setCompactCollapsed(collapsed);
+    else writeSidebarCollapsed(collapsed);
+  }, [compactPublish]);
 
   const toggleSidebar = useCallback(() => {
-    writeSidebarCollapsed(!readSidebarCollapsed());
-  }, []);
+    setSidebarCollapsed(!sidebarCollapsed);
+  }, [setSidebarCollapsed, sidebarCollapsed]);
 
   const toggleCommand = useCallback(() => {
     setCommandOpen((prev) => !prev);
@@ -224,12 +237,12 @@ export function WorkspaceShellProvider({ children }: { children: ReactNode }) {
       }
       if (event.key === "\\") {
         event.preventDefault();
-        writeSidebarCollapsed(!readSidebarCollapsed());
+        toggleSidebar();
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, []);
+  }, [toggleSidebar]);
 
   const selectDraft = useCallback(
     (id: string) => {

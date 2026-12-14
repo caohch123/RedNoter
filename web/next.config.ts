@@ -26,6 +26,7 @@ const nextConfig: NextConfig = {
     return {
       beforeFiles: [
         { source: "/api/v1/creation/:path*", destination: `${creationTarget}/v1/creation/:path*` },
+        { source: "/v1/handoff/:path*", destination: `${creationTarget}/v1/handoff/:path*` },
         ...(apiProxyTarget ? [{ source: "/api/:path*", destination: `${apiProxyTarget}/:path*` }] : []),
       ],
       afterFiles: [],

@@ -15,6 +15,51 @@ type Source = typeof tabs[number]["id"];
 
 type CachedPage = { items: Reference[]; nextCursor: string | null };
 
+// Text and selection stay usable while only one visible image at a time
+// receives a src. Reuse in-flight requests when another batch is appended.
+function useThumbnailQueue(items: Reference[]) {
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!list.current) return;
+    const images = Array.from(list.current.querySelectorAll<HTMLImageElement>("img[data-thumbnail]"));
+    const visible = new Set<HTMLImageElement>();
+    const controller = new AbortController();
+    let current = images.find(image => image.hasAttribute("src") && !image.complete);
+    function next() {
+      if (current || controller.signal.aborted) return;
+      current = images.find(image => visible.has(image) && !image.hasAttribute("src"));
+      if (!current) return;
+      watch(current);
+      current.src = current.dataset.thumbnail!;
+    }
+    function watch(image: HTMLImageElement) {
+      const done = () => {
+        if (image !== current) return;
+        current = undefined;
+        next();
+      };
+      image.addEventListener("load", done, { once: true, signal: controller.signal });
+      image.addEventListener("error", done, { once: true, signal: controller.signal });
+    }
+    if (current) watch(current);
+    const observer = new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        if (target instanceof HTMLImageElement) {
+          if (isIntersecting) visible.add(target);
+          else visible.delete(target);
+        }
+      }
+      next();
+    });
+    images.forEach(image => observer.observe(image));
+    return () => {
+      controller.abort();
+      observer.disconnect();
+    };
+  }, [items]);
+  return list;
+}
+
 function filterBySource(items: Reference[], source: Source): Reference[] {
   if (source === "all") return items;
   const origin = source === "materials" ? "material" : "topic";
@@ -38,6 +83,7 @@ export function LibraryPicker({ onClose, onImport, hasReference, initial }: {
   const [listError, setListError] = useState("");
   const [resolved, setResolved] = useState(false);
   const searchQuery = useLibraryQuery(query);
+  const list = useThumbnailQueue(items);
   const cacheRef = useRef<Record<string, CachedPage>>({});
   const requestIdRef = useRef(0);
 
@@ -64,9 +110,7 @@ export function LibraryPicker({ onClose, onImport, hasReference, initial }: {
       setResolved(true);
     } catch (cause) {
       if (id !== requestIdRef.current) return;
-      if (!hasSeeded) {
-        setListError(libraryError(cause));
-      }
+      setListError(libraryError(cause));
     } finally {
       if (id === requestIdRef.current) {
         setLoading(false);
@@ -89,9 +133,15 @@ export function LibraryPicker({ onClose, onImport, hasReference, initial }: {
       setNextCursor(null);
       setResolved(true);
       setLoading(false);
+    } else {
+      setItems([]);
+      setResolved(false);
+      setNextCursor(null);
     }
     void fetchList(source, searchQuery);
     return () => {
+      // Invalidate pending requests on close or a source change.
+      // eslint-disable-next-line react-hooks/exhaustive-deps
       requestIdRef.current++;
     };
   }, [fetchList, searchQuery, source]);
@@ -134,8 +184,8 @@ export function LibraryPicker({ onClose, onImport, hasReference, initial }: {
         {loading && !items.length && !resolved && <p className={styles.muted} role="status">正在读取引用来源…</p>}
         {resolved && !items.length && !loading && !listError && <EditorialEmptyState compact title="没有匹配的引用"
           description="试试不同关键词，或先到素材库收录内容。" action={<LibraryLink href="/workspace/assets">打开素材库</LibraryLink>} />}
-        {!!items.length && <div className={styles.entryList} aria-busy={loading || loadingMore}>
-          {items.map((entry) => <LibraryEntry key={entry.id} title={entry.title} excerpt={entry.body} media={entry.coverUrl ?? undefined}
+        {!!items.length && <div ref={list} key={`${source}:${searchQuery}`} className={styles.entryList} aria-busy={loading || loadingMore}>
+          {items.map((entry, index) => <LibraryEntry key={entry.id} revealIndex={index % 20} title={entry.title} excerpt={entry.body} media={entry.coverUrl ?? undefined}
             selected={selected?.id === entry.id}
             onOpen={() => { setSelected(entry); setIntent("workspace_reference"); }}
             meta={<><span>{entry.origin === "topic" ? "话题追踪" : "素材库"}</span>{entry.author && <span>{entry.author}</span>}

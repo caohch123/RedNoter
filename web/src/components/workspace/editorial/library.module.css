@@ -312,7 +312,7 @@
   grid-column: 1 / -1;
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 8px;
   padding: 0 0 8px 63px;
 }
 
@@ -641,7 +641,7 @@
 .cardTags {
   display: flex;
   flex-wrap: wrap;
-  gap: 5px;
+  gap: 8px;
   padding: 0 14px 12px;
 }
 
@@ -808,7 +808,6 @@
   justify-content: space-between;
   gap: 12px;
   padding: 14px 18px;
-  border-bottom: 1px solid var(--line);
   flex-shrink: 0;
 }
 
@@ -1060,4 +1059,38 @@
     border-right: 0;
     border-bottom: 1px solid var(--line);
   }
+}
+
+.pagination, .pagination > span {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+}
+.pagination {
+  flex-wrap: wrap;
+  padding: 24px 0 12px;
+  font-size: 13px;
+}
+.pagination button {
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 8px;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.pagination button:disabled { opacity: .45; cursor: default; }
+.pagination button:hover:enabled { background: rgba(183, 35, 70, .1); }
+.pagination button[aria-current="page"],
+.pagination button[aria-current="page"]:hover { color: white; background: #b72346; }
+
+@media (prefers-reduced-motion: no-preference) {
+  .entryList > .entry {
+    animation: entryAppear 180ms ease-out backwards;
+  }
+  .entryList > .entry:focus-within { animation: none; }
+}
+@keyframes entryAppear {
+  from { opacity: 0; transform: translateY(4px); }
+  to { opacity: 1; transform: none; }
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight, FileText, Hash, Images, LayoutDashboard, LayoutGrid, Menu, Power, ShieldCheck, Users, X } from "lucide-react";
+import { ArrowUpRight, FileText, Hash, Images, LayoutDashboard, LayoutGrid, Menu, Power, QrCode, ShieldCheck, Users, X } from "lucide-react";
 import { StarMark } from "./Logo";
 import { useConsole } from "./ConsoleContext";
 
@@ -14,6 +14,7 @@ type NavItem = { href: string; label: string; icon: Icon };
 export const NAV: NavItem[] = [
   { href: "/admin", label: "概览仪表盘", icon: LayoutDashboard },
   { href: "/admin/models", label: "模型管理", icon: LayoutGrid },
+  { href: "/admin/publish", label: "扫码发布配置", icon: QrCode },
   { href: "/admin/users", label: "用户管理", icon: Users },
   { href: "/admin/administrators", label: "管理员管理", icon: ShieldCheck },
   { href: "/admin/billing", label: "计费管理", icon: FileText },

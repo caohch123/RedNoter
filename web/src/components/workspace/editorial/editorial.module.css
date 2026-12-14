@@ -1,18 +1,18 @@
 /* ==========================================================================
    摘星 · Claude Editorial Shared Primitives
-   Cotton Paper (#FAF9F5) × Charcoal (#191816) · Berry Red Strictly for Primary CTAs
+   White (#FFFFFF) × Charcoal (#191816) · Berry Red Strictly for Primary CTAs
    ========================================================================== */
 
 .editorialScope,
 .overlayBackdrop,
 .toastViewport {
-  --bg-app: #faf9f5;
-  --bg-conversation: #fdfcfa;
-  --bg-rail: #f3f1ea;
+  --bg-app: #ffffff;
+  --bg-conversation: #ffffff;
+  --bg-rail: #f7f8fa;
   --bg-surface: #ffffff;
   --bg-elevated: #ffffff;
-  --bg-subtle: #efece4;
-  --bg-subtle-hover: #e5e0d4;
+  --bg-subtle: #f4f5f7;
+  --bg-subtle-hover: #e7e9ee;
   --ink: #1f1d1a;
   --ink-prose: #2c2a27;
   --ink-secondary: #4d4942;
@@ -33,8 +33,8 @@
   --warn-soft: #fdf6e9;
   --warn-border: #edd19b;
   --info: #5d554b;
-  --info-soft: #f2efe9;
-  --info-border: #d8d2c7;
+  --info-soft: #f4f5f7;
+  --info-border: #e2e4e8;
   --danger: #b4233c;
   --danger-hover: #981b30;
   --danger-soft: #fdf0f2;
@@ -107,7 +107,6 @@
   justify-content: space-between;
   gap: 16px;
   padding-bottom: 16px;
-  border-bottom: 1px solid var(--line);
 }
 
 .pageHeaderMain {
@@ -439,7 +438,7 @@
   flex-wrap: wrap;
   align-items: stretch;
   overflow: hidden;
-  border-radius: 9px;
+  border-radius: 9999px;
   border: 1px solid var(--line);
   background: var(--bg-rail);
 }
@@ -450,6 +449,7 @@
   gap: 6px;
   padding: 7px 13px;
   border: 0;
+  border-radius: 9999px;
   background: transparent;
   color: var(--muted);
   font-family: var(--font-sans);
@@ -554,6 +554,29 @@
   font-size: 11.5px;
   font-weight: 500;
   line-height: 1.4;
+}
+
+.hashtag {
+  min-width: 0;
+  max-width: 100%;
+  overflow-wrap: anywhere;
+  color: var(--ink-secondary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: left;
+}
+
+button.hashtag {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+button.hashtag:hover {
+  color: var(--ink);
+  text-decoration: underline;
 }
 
 .tagBtn {
@@ -1050,8 +1073,8 @@
 .overlayCloseBtn {
   display: inline-grid;
   place-items: center;
-  width: 30px;
-  height: 30px;
+  width: 32px;
+  height: 32px;
   padding: 0;
   border-radius: 8px;
   border: 0;

@@ -78,7 +78,7 @@ export function DraftChooser({ open, toggle, items, current, busy, loading, erro
           onClick={() => remove(item)}><Trash2 size={15} /></button>
       </div>)}
       {cursor && <button type="button" disabled={busy || loading} onClick={() => more(query)}>加载更多</button>}
-      {restore && <button type="button" disabled={busy} onClick={restore}>恢复当前笔记的手动保存版本</button>}
+      {restore && <button type="button" disabled={busy} onClick={restore}>恢复当前笔记的手动版本</button>}
     </div>}
   </div>;
 }
@@ -99,7 +99,7 @@ export function DraftDialog({ title, busy, dismiss, children }: {
   }}>
     <div className={styles.dialogHeading}>
       <h2 id={heading}>{title}</h2>
-      <button type="button" className={styles.quiet} aria-label="关闭" disabled={busy} onClick={dismiss}><X size={17} aria-hidden="true" /></button>
+      <button type="button" className={styles.dialogClose} aria-label="关闭" disabled={busy} onClick={dismiss}><X size={17} aria-hidden="true" /></button>
     </div>
     {children}
   </dialog>;
@@ -120,7 +120,7 @@ export function ConflictDialog({ open, busy, error, dismiss, resolve }: {
   }}>
     <div className={styles.dialogHeading}>
       <h2 id="conflict-title">草稿有更新</h2>
-      <button type="button" className={styles.quiet} aria-label="稍后处理冲突" disabled={busy} onClick={dismiss}>
+      <button type="button" className={styles.dialogClose} aria-label="稍后处理冲突" disabled={busy} onClick={dismiss}>
         <X size={17} aria-hidden="true" />
       </button>
     </div>

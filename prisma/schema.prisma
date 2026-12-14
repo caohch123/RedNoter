@@ -172,6 +172,10 @@ model Finalization {
   video       Media?   @relation("FinalVideo", fields: [videoId], references: [id])
   imageIds    String[] @default([]) @db.Uuid
   finalizedAt DateTime @default(now())
+  publishedAt DateTime?
+  publicationUpdatedAt DateTime?
+  mobileHandoff MobileHandoff?
+  @@index([ownerId, finalizedAt, position])
   @@unique([draftId, revision])
 }
 
@@ -407,5 +411,35 @@ model CreditEntry {
   createdAt  DateTime @default(now())
 
   @@index([ownerId, createdAt, id])
+}
+
+model MobilePublishConfig {
+  id                String   @id @default("default")
+  appId             String   @default("")
+  launchEnvironment String   @default("trial")
+  publicUrl         String   @default("")
+  updatedBy         String   @default("")
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+}
+
+model MobileHandoff {
+  id             String       @id
+  finalizationId String       @unique @db.Uuid
+  finalization   Finalization @relation(fields: [finalizationId], references: [id], onDelete: Cascade)
+  ownerId        String
+  requestId      String
+  state          String
+  ticketHash     String
+  receiverHash   String?
+  snapshot       Json
+  events         Json
+  expiresAt      DateTime
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+
+  @@index([ownerId, updatedAt])
+  @@index([ticketHash])
+  @@index([receiverHash])
 }
 

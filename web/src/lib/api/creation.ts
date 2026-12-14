@@ -242,11 +242,65 @@ export const creation = {
   finalize: ({ id, revision }: Draft, noteKind?: "image" | "video") => request<{ finalizationId: string; revision: number }>(`${draft(id)}/finalizations`, {
     method: "POST", body: { revision, noteKind },
   }),
-  finalizations: () => request<{ items: PublishItem[] }>(`${base}/my/finalizations`),
+  finalizations: (page: number, limit: number, status: string, q: string) =>
+    request<{ items: PublishItem[]; total: number; stats: { total: number; pending: number; published: number } }>(
+      `${base}/my/finalizations?${new URLSearchParams({page: String(page), limit: String(limit), q, status})}`),
+  finalization: (id: string) => request<PublishItem>(`${base}/my/finalizations/${encodeURIComponent(id)}`),
+  setPublication: (id: string, published: boolean) => request<{ publishedAt: string | null }>(
+    `${base}/my/finalizations/${id}/publication`, { method: "PATCH", body: { published } }),
+  importPublication: (body: { id: string; at: string }[]) => request<{ handled: string[] }>(
+    `${base}/my/finalizations/import-publication`, { method: "POST", body }),
+  async downloadPackage(id: string) {
+    const response = await fetch(`/api${base}/my/finalizations/${id}/package`, { credentials: "include" });
+    if (!response.ok || !response.headers.get("content-type")?.startsWith("application/zip")) {
+      const error = await response.json().catch(() => null);
+      throw new Error(error?.message || "发布包下载失败，请重试。");
+    }
+    const name = response.headers.get("content-disposition")?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+    const link = document.createElement("a");
+    link.download = name ? decodeURIComponent(name) : "发布包.zip";
+    link.href = URL.createObjectURL(await response.blob());
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 60_000);
+  },
   deleteFinalization: (id: string) => request<{ deleted: boolean; id: string }>(`${base}/my/finalizations/${id}`, { method: "DELETE" }),
+  mobileHandoffAvailability: () => request<MobileHandoffAvailability>(`${base}/mobile-handoff/availability`),
+  getMobileHandoff: (id: string) =>
+    request<{ session: MobileHandoffSession | null }>(`${base}/my/finalizations/${encodeURIComponent(id)}/mobile-handoff`),
+  createMobileHandoff: (id: string, requestId: string) =>
+    request<{
+      session: MobileHandoffSession;
+      ticket?: string;
+      launchPath?: string;
+      miniappSchemeUrl?: string;
+    }>(`${base}/my/finalizations/${encodeURIComponent(id)}/mobile-handoff`, { method: "POST", body: { requestId } }),
+  cancelMobileHandoff: (id: string) =>
+    request<{ session: MobileHandoffSession }>(`${base}/my/finalizations/${encodeURIComponent(id)}/mobile-handoff/cancel`, { method: "POST" }),
+};
+
+export type MobileHandoffState = "created" | "scanned" | "claimed" | "editor_opened" | "cancelled" | "expired";
+
+export type MobileHandoffAvailability = {
+  available: boolean;
+  reason: string;
+  launchEnvironment: "release" | "trial";
+};
+
+export type MobileHandoffSession = {
+  id: string;
+  finalizationId: string;
+  state: MobileHandoffState;
+  expiresAt: string;
+  createdAt: string;
+  updatedAt: string;
+  ticket?: string;
+  launchPath?: string;
+  miniappSchemeUrl?: string;
 };
 
 export type PublishItem = {
+  publishedAt: string | null;
+  previewUrls: string[];
   finalizationId: string;
   draftId: string;
   revision: number;

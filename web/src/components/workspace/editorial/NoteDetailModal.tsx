@@ -1,8 +1,9 @@
 "use client";
 
 import { ChevronLeft, ChevronRight, ExternalLink, ImageIcon, X } from "lucide-react";
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
-import { EditorialTag } from "./EditorialControls";
+import { useId, useState, type ReactNode } from "react";
+import { useOverlayLifecycle } from "./EditorialOverlays";
+import { ContentTag } from "./EditorialControls";
 import editorial from "./editorial.module.css";
 import styles from "./library.module.css";
 import { cleanNoteText } from "@/lib/library-labels";
@@ -72,82 +73,9 @@ function NoteDetailModalInner({
 }: Omit<NoteDetailModalProps, "open">) {
   const titleId = useId();
   const subtitleId = useId();
-  const panelRef = useRef<HTMLDivElement>(null);
-  const onCloseRef = useRef(onClose);
-  const closeDisabledRef = useRef(closeDisabled);
+  const panelRef = useOverlayLifecycle(onClose, closeDisabled, true);
   const [rawIndex, setRawIndex] = useState(0);
   const activeIndex = media.length ? Math.min(rawIndex, media.length - 1) : 0;
-
-  useEffect(() => {
-    onCloseRef.current = onClose;
-    closeDisabledRef.current = closeDisabled;
-  }, [onClose, closeDisabled]);
-
-  useEffect(() => {
-    const panelEl = panelRef.current;
-    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-    const prevOverflow = document.body.style.overflow;
-    document.body.style.overflow = "hidden";
-
-    const rafId = requestAnimationFrame(() => {
-      panelRef.current?.focus({ preventScroll: true });
-    });
-
-    const isTopDialog = () => {
-      const dialogs = document.querySelectorAll('[role="dialog"]');
-      return !dialogs.length || dialogs[dialogs.length - 1] === panelEl;
-    };
-
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (!isTopDialog()) return;
-      if (event.key === "Escape" && !closeDisabledRef.current) {
-        event.preventDefault();
-        onCloseRef.current();
-        return;
-      }
-      const target = event.target as HTMLElement | null;
-      const inEditable = target && ["INPUT", "TEXTAREA", "SELECT"].includes(target.tagName);
-      if (!inEditable && media.length > 1) {
-        if (event.key === "ArrowLeft") {
-          event.preventDefault();
-          setRawIndex((i) => (i - 1 + media.length) % media.length);
-          return;
-        }
-        if (event.key === "ArrowRight") {
-          event.preventDefault();
-          setRawIndex((i) => (i + 1) % media.length);
-          return;
-        }
-      }
-      if (event.key === "Tab" && panelEl) {
-        const controls = Array.from(
-          panelEl.querySelectorAll<HTMLElement>(
-            "a[href], button:not(:disabled), input:not(:disabled):not([type=hidden]), select:not(:disabled), textarea:not(:disabled), [tabindex]:not([tabindex='-1'])",
-          ),
-        ).filter((el) => el.getClientRects().length && el.tabIndex >= 0);
-        const first = controls[0];
-        const last = controls.at(-1);
-        const focused = document.activeElement;
-        if (!first || !last) {
-          event.preventDefault();
-          panelEl.focus();
-        } else if (!panelEl.contains(focused) || focused === panelEl || focused === (event.shiftKey ? first : last)) {
-          event.preventDefault();
-          (event.shiftKey ? last : first).focus();
-        }
-      }
-    };
-
-    window.addEventListener("keydown", onKeyDown);
-    return () => {
-      cancelAnimationFrame(rafId);
-      window.removeEventListener("keydown", onKeyDown);
-      if (document.querySelectorAll('[role="dialog"]').length === 0) {
-        document.body.style.overflow = prevOverflow;
-      }
-      previousFocus?.focus({ preventScroll: true });
-    };
-  }, [media.length]);
 
   const hasMedia = media.length > 0;
   const hasStage = hasMedia || Boolean(videoUrl);
@@ -165,6 +93,14 @@ function NoteDetailModalInner({
     >
       <div
         ref={panelRef}
+        onKeyDown={(event) => {
+          if (event.defaultPrevented || media.length < 2) return;
+          if ((event.target as HTMLElement).closest("input, textarea, select, [contenteditable]")) return;
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          const step = event.key === "ArrowLeft" ? -1 : 1;
+          setRawIndex((index) => (index + step + media.length) % media.length);
+        }}
         tabIndex={-1}
         role="dialog"
         aria-modal="true"
@@ -270,7 +206,7 @@ function NoteDetailModalInner({
             {!!tags.length && (
               <div className={styles.tags}>
                 {tags.map((tag) => (
-                  <EditorialTag
+                  <ContentTag
                     key={tag}
                     label={tag}
                     onClick={onTagClick ? () => onTagClick(tag) : undefined}

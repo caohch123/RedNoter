@@ -22,6 +22,12 @@ export const env = {
   allowedExtensionIds: (process.env.ALLOWED_EXTENSION_IDS ?? "").split(",").map((item) => item.trim().toLowerCase()).filter(Boolean),
   extensionCaptureRateLimitPerMin: Math.max(1, Number(process.env.EXTENSION_CAPTURE_RATE_LIMIT_PER_MIN ?? 30) || 30),
   maxTopicsPerOwner: Math.max(1, Number(process.env.MAX_TOPICS_PER_OWNER ?? 2000) || 2000),
+  xhsMiniappAppId: (process.env.XHS_MINIAPP_APP_ID ?? "").trim(),
+  xhsMiniappEnv: (process.env.XHS_MINIAPP_ENV ?? "trial").trim(),
+  handoffPublicUrl: (process.env.HANDOFF_PUBLIC_URL ?? "").trim().replace(/\/$/, ""),
+  handoffSigningKey: (process.env.HANDOFF_SIGNING_KEY ?? process.env.CREATION_MODEL_CONFIG_KEY ?? process.env.MODEL_MASTER_KEY ?? "").trim(),
+  handoffCloudServerUrl: (process.env.HANDOFF_CLOUD_SERVER_URL ?? "").trim().replace(/\/$/, ""),
+  handoffCloudControlKeyFile: (process.env.HANDOFF_CLOUD_CONTROL_KEY_FILE ?? "").trim(),
 };
 
 export function required(name: string) {

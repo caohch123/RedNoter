@@ -1,17 +1,11 @@
-import { execFile } from "node:child_process";
+import { chromium, type Browser } from "playwright-core";
 import { constants as fsConstants } from "node:fs";
-import { access, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { pathToFileURL } from "node:url";
-import { promisify } from "node:util";
+import { access } from "node:fs/promises";
+import { imageRatio, imageSizes, type ImageRatio } from "./image-size.js";
 import { z } from "zod";
 import { imageType } from "./media.js";
 
-const execFileAsync = promisify(execFile);
-
-export const cardWidth = 1080;
-export const cardHeight = 1440;
+export const { width: cardWidth, height: cardHeight } = imageSizes["3:4"];
 
 export const cardThemeSchema = z.enum(["cream", "mint", "ink", "night"]);
 export type CardTheme = z.infer<typeof cardThemeSchema>;
@@ -19,6 +13,7 @@ export type CardTheme = z.infer<typeof cardThemeSchema>;
 const vocabSpecSchema = z.object({
   template: z.literal("vocab"),
   theme: cardThemeSchema.default("cream"),
+  ratio: imageRatio.optional(),
   badge: z.string().trim().min(1).max(40).optional(),
   word: z.string().trim().min(1).max(80),
   phonetic: z.string().trim().min(1).max(80).optional(),
@@ -33,6 +28,7 @@ const vocabSpecSchema = z.object({
 const listSpecSchema = z.object({
   template: z.literal("list"),
   theme: cardThemeSchema.default("cream"),
+  ratio: imageRatio.optional(),
   badge: z.string().trim().min(1).max(40).optional(),
   title: z.string().trim().min(1).max(80),
   subtitle: z.string().trim().min(1).max(140).optional(),
@@ -47,6 +43,7 @@ const listSpecSchema = z.object({
 const compareSpecSchema = z.object({
   template: z.literal("compare"),
   theme: cardThemeSchema.default("cream"),
+  ratio: imageRatio.optional(),
   badge: z.string().trim().min(1).max(40).optional(),
   title: z.string().trim().min(1).max(80),
   left: z.object({
@@ -64,6 +61,7 @@ const compareSpecSchema = z.object({
 const quoteSpecSchema = z.object({
   template: z.literal("quote"),
   theme: cardThemeSchema.default("cream"),
+  ratio: imageRatio.optional(),
   badge: z.string().trim().min(1).max(40).optional(),
   quote: z.string().trim().min(1).max(240),
   author: z.string().trim().min(1).max(60).optional(),
@@ -74,6 +72,7 @@ const quoteSpecSchema = z.object({
 const htmlSpecSchema = z.object({
   template: z.literal("html"),
   theme: cardThemeSchema.default("cream"),
+  ratio: imageRatio.optional(),
   label: z.string().trim().min(1).max(60).optional(),
   html: z.string().trim().min(1).max(30_000),
   css: z.string().max(15_000).optional(),
@@ -214,8 +213,8 @@ function themeVariables(theme: CardTheme): string {
 const baseStyles = `
   * { box-sizing: border-box; margin: 0; padding: 0; }
   html, body {
-    width: ${cardWidth}px;
-    height: ${cardHeight}px;
+    width: 100vw;
+    height: 100vh;
     overflow: hidden;
     background: var(--bg);
     color: var(--ink);
@@ -224,8 +223,8 @@ const baseStyles = `
   }
   .canvas {
     position: relative;
-    width: ${cardWidth}px;
-    height: ${cardHeight}px;
+    width: 100vw;
+    height: 100vh;
     padding: 58px;
     display: flex;
     flex-direction: column;
@@ -545,9 +544,47 @@ const baseStyles = `
   }
 `;
 
-function renderFooter(footer?: string): string {
+const responsiveStyles = `
+  .sheet { overflow-wrap: anywhere; }
+  .sheet > * { flex-shrink: 0; }
+  .footer { gap: 24px; }
+  .footer > :last-child { flex: none; }
+  @media (max-height: 1080px) {
+    .canvas { padding: 38px; }
+    .sheet { padding: 44px 46px 34px; }
+    .topbar, .vocab-head, .list-title, .compare-title { margin-bottom: 22px; }
+    .list-items, .compare-list, .vocab-head { gap: 14px; }
+    .list-row { padding: 16px 20px; }
+    .vocab-section, .compare-conclusion { margin-top: 20px; }
+    .vocab-meaning-box { padding: 20px 24px; margin-bottom: 16px; }
+    .footer { padding-top: 16px; }
+  }
+  @media (orientation: landscape) {
+    .canvas { padding: 32px; }
+    .sheet { padding: 36px 46px 28px; }
+    .topbar { margin-bottom: 16px; }
+    .list-title, .compare-title { font-size: 52px; }
+    .list-items:has(> :nth-child(3)) { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .list-label { font-size: 32px; }
+    .list-detail, .compare-list li { font-size: 26px; }
+    .sheet:has(.vocab-head) {
+      display: grid;
+      grid-template-columns: 42% minmax(0, 1fr);
+      grid-template-rows: auto auto 1fr auto;
+      column-gap: 44px;
+    }
+    .vocab-head { grid-area: 2 / 1; }
+    .vocab-meaning-box { grid-area: 3 / 1; align-self: start; }
+    .vocab-section { grid-column: 2; margin-top: 0; margin-bottom: 18px; }
+    .topbar, .footer { grid-column: 1 / -1; }
+    .footer { grid-row: 4; }
+    .vocab-word { font-size: 72px; }
+  }
+`;
+
+function renderFooter(footer?: string, ratio: ImageRatio = "3:4"): string {
   const text = escapeHtml(footer ?? "摘星 · 知识卡片");
-  return `<div class="footer"><span><i class="footer-dot"></i>${text}</span><span>3:4</span></div>`;
+  return `<div class="footer"><span><i class="footer-dot"></i>${text}</span><span>${ratio}</span></div>`;
 }
 
 function renderTopbar(badge?: string): string {
@@ -580,7 +617,7 @@ function renderVocabBody(spec: z.infer<typeof vocabSpecSchema>): string {
       <div class="vocab-label">记忆 / 考点</div>
       <div class="vocab-tip">${escapeHtml(spec.tip)}</div>
     </div>` : ""}
-    ${renderFooter(spec.footer)}
+    ${renderFooter(spec.footer, spec.ratio)}
   </div></div>`;
 }
 
@@ -600,7 +637,7 @@ function renderListBody(spec: z.infer<typeof listSpecSchema>): string {
     <h1 class="list-title">${escapeHtml(spec.title)}</h1>
     ${spec.subtitle ? `<p class="list-sub">${escapeHtml(spec.subtitle)}</p>` : ""}
     <div class="list-items">${rows}</div>
-    ${renderFooter(spec.footer)}
+    ${renderFooter(spec.footer, spec.ratio)}
   </div></div>`;
 }
 
@@ -621,7 +658,7 @@ function renderCompareBody(spec: z.infer<typeof compareSpecSchema>): string {
       </div>
     </div>
     ${spec.conclusion ? `<div class="compare-conclusion">${escapeHtml(spec.conclusion)}</div>` : ""}
-    ${renderFooter(spec.footer)}
+    ${renderFooter(spec.footer, spec.ratio)}
   </div></div>`;
 }
 
@@ -634,7 +671,7 @@ function renderQuoteBody(spec: z.infer<typeof quoteSpecSchema>): string {
       ${spec.author ? `<div class="quote-author">—— ${escapeHtml(spec.author)}</div>` : ""}
       ${spec.note ? `<div class="quote-note">${escapeHtml(spec.note)}</div>` : ""}
     </div>
-    ${renderFooter(spec.footer)}
+    ${renderFooter(spec.footer, spec.ratio)}
   </div></div>`;
 }
 
@@ -654,7 +691,7 @@ export function buildCardHtml(spec: CardSpec): string {
 <head>
   <meta charset="utf-8" />
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:;" />
-  <style>${themeVariables(spec.theme)}${baseStyles}${customCss}</style>
+  <style>${themeVariables(spec.theme)}${baseStyles}${responsiveStyles}${customCss}</style>
 </head>
 <body>${body}</body>
 </html>`;
@@ -709,55 +746,73 @@ export async function findBrowserExecutable(): Promise<string> {
   throw new Error("未找到本机 Chrome / Edge 浏览器，无法渲染文字卡片（可配置 CHROME_PATH 环境变量）。");
 }
 
-export async function renderCardToPng(spec: CardSpec): Promise<Buffer> {
-  const executable = await findBrowserExecutable();
-  const dir = await mkdtemp(join(tmpdir(), "star-card-"));
-  const htmlPath = join(dir, "card.html");
-  const pngPath = join(dir, "card.png");
-  const profileDir = join(dir, "profile");
+async function renderPage(browser: Browser, spec: CardSpec): Promise<Buffer> {
+  const ratio = spec.ratio ?? "3:4";
+  const page = await browser.newPage({ viewport: imageSizes[ratio], javaScriptEnabled: false, offline: true });
+  page.setDefaultTimeout(20_000);
   try {
-    await writeFile(htmlPath, buildCardHtml(spec), "utf8");
-    const args = [
-      "--headless=new",
-      "--disable-gpu",
-      "--no-first-run",
-      "--no-default-browser-check",
-      "--disable-extensions",
-      "--disable-background-networking",
-      "--hide-scrollbars",
-      "--force-device-scale-factor=1",
-      "--host-resolver-rules=MAP * ~NOTFOUND",
-      `--user-data-dir=${profileDir}`,
-      `--window-size=${cardWidth},${cardHeight}`,
-      `--screenshot=${pngPath}`,
-      pathToFileURL(htmlPath).href,
-    ];
-    if (process.platform === "linux" && process.getuid?.() === 0) {
-      args.unshift("--no-sandbox");
-    }
-    await execFileAsync(executable, args, { timeout: 20_000, windowsHide: true });
-    const bytes = await readFile(pngPath);
-    if (imageType(bytes) !== "image/png") {
-      throw new Error("卡片渲染输出不是有效的 PNG 图片");
-    }
+    await page.setContent(buildCardHtml(spec));
+    // Measure real font layout. Only built-in templates may compact to fit.
+    const fits = await page.evaluate(async custom => {
+      await document.fonts.ready;
+      const sheet = document.querySelector<HTMLElement>(".sheet");
+      const canvas = document.querySelector<HTMLElement>(".canvas");
+      if (!canvas) return false;
+      for (const zoom of custom ? [1] : [1, .94, .88, .82, .76, .7]) {
+        if (!custom && sheet) sheet.style.zoom = String(zoom);
+        const bounds = (sheet || canvas).getBoundingClientRect();
+        if (bounds.left < -1 || bounds.top < -1 || bounds.right > innerWidth + 1 || bounds.bottom > innerHeight + 1) continue;
+        if (sheet && (sheet.scrollHeight > sheet.clientHeight + 1 || sheet.scrollWidth > sheet.clientWidth + 1)) continue;
+        const texts = document.createTreeWalker(canvas, NodeFilter.SHOW_TEXT);
+        const range = document.createRange();
+        let clipped = false;
+        while (texts.nextNode()) {
+          if (!texts.currentNode.textContent?.trim()) continue;
+          range.selectNodeContents(texts.currentNode);
+          const rect = range.getBoundingClientRect();
+          if (rect.left < bounds.left - 1 || rect.top < bounds.top - 1 ||
+              rect.right > bounds.right + 1 || rect.bottom > bounds.bottom + 1) {
+            clipped = true;
+            break;
+          }
+        }
+        if (!clipped) return true;
+      }
+      return false;
+    }, spec.template === "html");
+    if (!fits) throw new Error(`卡片内容超出 ${ratio} 画布，请精简内容或拆分为多张卡片。`);
+    const bytes = await page.screenshot({ type: "png", animations: "disabled" });
+    if (imageType(bytes) !== "image/png") throw new Error("卡片渲染输出不是有效的 PNG 图片");
     return bytes;
   } finally {
-    await rm(dir, { recursive: true, force: true }).catch(() => undefined);
+    await page.close();
   }
 }
 
+export async function renderCardToPng(spec: CardSpec): Promise<Buffer> {
+  return (await renderCardsToPng([spec]))[0];
+}
+
 export async function renderCardsToPng(specs: CardSpec[], concurrency = 3): Promise<Buffer[]> {
-  if (!specs.length || specs.length > 9) {
-    throw new Error("单次卡片渲染数量必须在 1 到 9 张之间");
-  }
-  const results = new Array<Buffer>(specs.length);
-  let cursor = 0;
-  const workers = Array.from({ length: Math.min(concurrency, specs.length) }, async () => {
-    while (cursor < specs.length) {
-      const index = cursor++;
-      results[index] = await renderCardToPng(specs[index]);
-    }
+  if (!specs.length || specs.length > 9) throw new Error("单次卡片渲染数量必须在 1 到 9 张之间");
+  const browser = await chromium.launch({
+    executablePath: await findBrowserExecutable(),
+    chromiumSandbox: !(process.platform === "linux" && process.getuid?.() === 0),
+    args: ["--disable-background-networking", "--host-resolver-rules=MAP * ~NOTFOUND"],
+    timeout: 20_000,
   });
-  await Promise.all(workers);
-  return results;
+  try {
+    const results = new Array<Buffer>(specs.length);
+    let cursor = 0;
+    const workers = Array.from({ length: Math.max(1, Math.min(concurrency, specs.length)) }, async () => {
+      while (cursor < specs.length) {
+        const index = cursor++;
+        results[index] = await renderPage(browser, specs[index]);
+      }
+    });
+    await Promise.all(workers);
+    return results;
+  } finally {
+    await browser.close();
+  }
 }
