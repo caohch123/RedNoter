@@ -902,13 +902,13 @@ function WelcomeLogo() {
       if (playToken.current !== token) return;
       clearTimers();
       setPhase("playing");
-      // One cycle is 30 frames at 10 fps (3000ms); start 240ms crossfade on the last held frame.
+      // One cycle is 48 frames at 20 fps (2400ms); start 240ms crossfade on the last held frames.
       fadeTimer.current = window.setTimeout(() => {
         if (playToken.current === token) setPhase("fading");
-      }, 2760);
+      }, 2160);
       doneTimer.current = window.setTimeout(() => {
         if (playToken.current === token) setPhase("idle");
-      }, 3040);
+      }, 2440);
     };
     if (typeof img.decode === "function") {
       void img.decode().catch(() => undefined).finally(revealAndSchedule);
@@ -932,26 +932,16 @@ function WelcomeLogo() {
       onClick={startPlayback}
     >
       <span className={styles.emptyHeroLayer} data-visible={phase !== "playing" ? "true" : "false"}>
-        <BerryStarburst size={78} />
+        <BerryStarburst size={84} />
       </span>
       {phase !== "idle" && (
         <span className={styles.emptyHeroLayer} data-visible={phase === "playing" ? "true" : "false"}>
-          {/* Fade out the GIF's paper/white background cleanly per theme. */}
-          <svg width="0" height="0" aria-hidden="true" style={{ position: "absolute" }}>
-            <filter id="berry-paper" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
-              <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 -6 -3 8.4 0" />
-            </filter>
-            <filter id="berry-paper-dark" x="0" y="0" width="100%" height="100%" colorInterpolationFilters="sRGB">
-              <feColorMatrix values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  2.6 -3.3 -5.3 4.35 0" />
-            </filter>
-          </svg>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={theme === "dark" ? "/brand-draw-dark.gif" : "/brand-draw.gif"}
             alt=""
-            width={120}
-            height={68}
-            style={{ filter: theme === "dark" ? "url(#berry-paper-dark)" : "url(#berry-paper)" }}
+            width={84}
+            height={84}
             onLoad={(event) => handleGifLoad(event.currentTarget)}
             onError={handleGifError}
           />

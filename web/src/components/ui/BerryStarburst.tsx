@@ -3,8 +3,8 @@
 import type { CSSProperties } from "react";
 
 /**
- * 摘星 · 莓果红品牌标志
- * 使用原版手绘蜡笔 Logo 重着色的莓果红版本，静息时沉稳端正，思考与流式生成时轻柔呼吸。
+ * 摘星 · 莓果红星芒星环标志
+ * 透明底绯红星芒与环绕星轨标识，静息时沉稳端正，思考与流式生成时轻柔呼吸。
  */
 export function BerryStarburst({
   size = 26,

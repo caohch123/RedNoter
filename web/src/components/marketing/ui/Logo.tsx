@@ -16,7 +16,7 @@ export function StarMark({ size = 20, className }: { size?: number; className?: 
   );
 }
 
-/** 品牌标识：粉红色的星 + 「摘星」字样。tone="light" 用在深色背景上 */
+/** 品牌标识：绯红星芒星环 + 「摘星」字样。tone="light" 用在深色背景上 */
 export function Logo({
   href = "/",
   size = "md",
@@ -26,9 +26,18 @@ export function Logo({
   size?: "sm" | "md";
   tone?: "dark" | "light";
 }) {
+  const iconSize = size === "sm" ? 24 : 28;
   return (
     <Link aria-label="摘星首页" className="flex shrink-0 items-center gap-2" href={href}>
-      <StarMark className="text-brand-500" size={size === "sm" ? 20 : 24} />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/brand-icon-berry.png"
+        alt=""
+        width={iconSize}
+        height={iconSize}
+        className="shrink-0 select-none object-contain"
+        draggable={false}
+      />
       <span
         className={`font-semibold tracking-[0.06em] ${size === "sm" ? "text-lg" : "text-xl"} ${
           tone === "light" ? "text-paper" : "text-ink-900"

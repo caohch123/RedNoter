@@ -529,7 +529,7 @@ export function WorkspaceSidebar() {
       <div className={styles.sidebarTop}>
         {!sidebarCollapsed && (
           <Link href="/workspace/create" className={styles.brand} aria-label="摘星工作区">
-            <BerryStarburst size={28} />
+            <BerryStarburst size={30} />
             <span className={styles.brandText}>
               <strong>摘星</strong>
               <small>Editorial</small>
