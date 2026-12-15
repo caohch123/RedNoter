@@ -2267,6 +2267,9 @@
 /* ---------- Rare UI Inspired: AiStatus 思考流光状态条 ---------- */
 
 .aiStatus {
+  --ai-glyph-start: #b02a4a;
+  --ai-glyph-mid: #d6566f;
+  --ai-glyph-end: #e0826c;
   display: inline-flex;
   align-items: center;
   flex-wrap: wrap;
@@ -2277,34 +2280,81 @@
   color: var(--ink-secondary);
 }
 
-.aiStatusIconWrap {
-  position: relative;
+:global(html[data-creation-mode="dark"]) .aiStatus {
+  --ai-glyph-start: #f48fa7;
+  --ai-glyph-mid: #e85d7d;
+  --ai-glyph-end: #f6b092;
+}
+
+.aiStatusGlyph {
   display: inline-grid;
   place-items: center;
-  width: 20px;
-  height: 20px;
-  border-radius: 999px;
-  background: var(--accent-soft);
-  color: var(--accent);
+  width: 18px;
+  height: 18px;
   flex-shrink: 0;
+  background: transparent;
+  border: 0;
+  filter: drop-shadow(0 1px 3px rgba(176, 42, 74, 0.22));
 }
 
-.aiStatusHalo {
-  position: absolute;
-  inset: -2px;
-  border-radius: inherit;
-  border: 1px solid var(--accent-border);
-  opacity: 0.6;
-  animation: ai-status-halo 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+:global(html[data-creation-mode="dark"]) .aiStatusGlyph {
+  filter: drop-shadow(0 1px 5px rgba(232, 93, 125, 0.34));
 }
 
-.aiStatus[data-ai-status="retrying"] .aiStatusIcon {
-  animation: ai-status-spin 1.1s linear infinite;
+.aiStatusGlyph svg {
+  display: block;
+  overflow: visible;
 }
 
-.aiStatus[data-ai-status="thinking"] .aiStatusIcon,
-.aiStatus[data-ai-status="rendering"] .aiStatusIcon {
-  animation: ai-status-pulse-scale 1.6s ease-in-out infinite;
+.aiGlyphOrbit {
+  transform-origin: 12px 12px;
+  animation: ai-glyph-orbit 2.2s linear infinite;
+}
+
+.aiGlyphStar {
+  transform-origin: 12px 12px;
+  animation: ai-glyph-star 1.9s cubic-bezier(0.45, 0, 0.55, 1) infinite;
+}
+
+.aiGlyphSpark {
+  animation: ai-glyph-spark 1.9s ease-in-out infinite;
+}
+
+.aiGlyphBar1,
+.aiGlyphBar2,
+.aiGlyphBar3 {
+  transform-origin: center;
+  animation: ai-glyph-bar 1.15s ease-in-out infinite;
+}
+
+.aiGlyphBar2 {
+  animation-delay: 160ms;
+}
+
+.aiGlyphBar3 {
+  animation-delay: 320ms;
+}
+
+.aiGlyphTile1,
+.aiGlyphTile2,
+.aiGlyphTile3,
+.aiGlyphTile4 {
+  transform-origin: center;
+  animation: ai-glyph-tile 1.4s ease-in-out infinite;
+}
+
+.aiGlyphTile2,
+.aiGlyphTile3 {
+  animation-delay: 180ms;
+}
+
+.aiGlyphTile4 {
+  animation-delay: 360ms;
+}
+
+.aiGlyphDraw {
+  stroke-dasharray: 8;
+  animation: ai-glyph-draw 1.4s ease-in-out infinite;
 }
 
 .aiStatusLabel {
@@ -2354,14 +2404,13 @@
 }
 
 .aiStatusTimer {
-  margin-left: 2px;
-  padding: 1px 6px;
-  border-radius: 999px;
-  background: var(--bg-rail);
-  border: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 550;
+  margin-left: 1px;
+  padding: 0 0 0 2px;
+  background: transparent;
+  border: 0;
+  color: var(--muted-soft);
+  font-size: 11.5px;
+  font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
 
@@ -2374,6 +2423,75 @@
   }
 }
 
+@keyframes ai-glyph-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes ai-glyph-star {
+  0%,
+  100% {
+    transform: scale(0.92);
+    opacity: 0.88;
+  }
+  50% {
+    transform: scale(1.06);
+    opacity: 1;
+  }
+}
+
+@keyframes ai-glyph-spark {
+  0%,
+  100% {
+    opacity: 0.25;
+    transform: scale(0.75);
+  }
+  50% {
+    opacity: 0.95;
+    transform: scale(1.1);
+  }
+}
+
+@keyframes ai-glyph-bar {
+  0%,
+  100% {
+    transform: scaleY(0.55);
+    opacity: 0.5;
+  }
+  50% {
+    transform: scaleY(1);
+    opacity: 1;
+  }
+}
+
+@keyframes ai-glyph-tile {
+  0%,
+  100% {
+    opacity: 0.42;
+    transform: scale(0.86);
+  }
+  50% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes ai-glyph-draw {
+  0% {
+    stroke-dashoffset: 16;
+    opacity: 0.35;
+  }
+  50% {
+    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+  100% {
+    stroke-dashoffset: -16;
+    opacity: 0.35;
+  }
+}
+
 @keyframes ai-status-halo {
   0%,
   100% {
@@ -2383,22 +2501,6 @@
   50% {
     transform: scale(1.22);
     opacity: 0.12;
-  }
-}
-
-@keyframes ai-status-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-@keyframes ai-status-pulse-scale {
-  0%,
-  100% {
-    transform: scale(1);
-  }
-  50% {
-    transform: scale(1.14);
   }
 }
 
@@ -2553,8 +2655,17 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .aiStatusHalo,
-  .aiStatusIcon,
+  .aiGlyphOrbit,
+  .aiGlyphStar,
+  .aiGlyphSpark,
+  .aiGlyphBar1,
+  .aiGlyphBar2,
+  .aiGlyphBar3,
+  .aiGlyphTile1,
+  .aiGlyphTile2,
+  .aiGlyphTile3,
+  .aiGlyphTile4,
+  .aiGlyphDraw,
   .aiStatusLabel,
   .gridRevealPulseCell,
   .gridRevealDot,

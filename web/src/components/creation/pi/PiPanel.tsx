@@ -170,14 +170,14 @@ function webSearchOutputOf(output?: string): { query?: string; provider?: string
 type TurnSummary = { text: string; sources: Array<{ title: string; url: string }> };
 
 function ThoughtSummary({ summary }: { summary: TurnSummary }) {
+  if (summary.sources.length === 0) return null;
   return <div className={styles.thoughtSummary}>
-    <p>{summary.text}</p>
-    {summary.sources.length > 0 && <div className={styles.webSourceList}>
+    <div className={styles.webSourceList}>
       <small>参考来源</small>
       {summary.sources.map((source) => <div className={styles.webSourceItem} key={source.url}>
         <a href={source.url} target="_blank" rel="noreferrer">{source.title}</a>
       </div>)}
-    </div>}
+    </div>
   </div>;
 }
 
@@ -2382,7 +2382,7 @@ function SessionPanel({
           : undefined;
         const isErrorTurn = stopReason === "error";
         const isAbortedEmpty = stopReason === "aborted" && !body && !inlineArtifacts.length;
-        if (!summary && !body && !inlineArtifacts.length && !isErrorTurn && !isAbortedEmpty) {
+        if (!summary?.sources.length && !body && !inlineArtifacts.length && !isErrorTurn && !isAbortedEmpty) {
           return null;
         }
         const retryPromptText = isErrorTurn ? lastUserPromptBefore(session.messages, index) : "";
@@ -2393,7 +2393,7 @@ function SessionPanel({
         );
         return <article className={styles.assistant} key={index}>
           <div className={styles.assistantBody}>
-            {summary && <ThoughtSummary summary={summary} />}
+            {summary && summary.sources.length > 0 && <ThoughtSummary summary={summary} />}
             {body && <Markdown text={body} />}
             {isErrorTurn && !body && <div className={styles.assistantErrorCard} role="alert">
               <div className={styles.assistantErrorHead}>
