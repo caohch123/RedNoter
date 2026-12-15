@@ -1909,7 +1909,6 @@ function SessionPanel({
             maxLength={20000}
             data-entry="conversation-input"
             aria-label="输入创作想法" readOnly={!storageKey}
-            placeholder={expanded ? "支持 Markdown：# 标题、**加粗**、*斜体*、- 列表（回车换行，Ctrl/⌘+Enter 发送）" : undefined}
             onChange={(event) => setText(event.target.value)}
             onPaste={(event) => {
               const media = collectPastedMedia(event.clipboardData);
@@ -2182,7 +2181,6 @@ function SessionPanel({
           {!expanded && <>
             <WelcomeLogo />
             <h3 className={styles.emptyTitle}>和摘星助手一起写这篇笔记</h3>
-            <p className={styles.emptySub}>说出你的灵感、核心卖点，或从素材库引用笔记。我会和你一起完善文案，生成配图前先确认画面比例。</p>
           </>}
 
           {composerNode}

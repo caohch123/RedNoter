@@ -1094,7 +1094,6 @@ function Editor({
                     data-entry="title"
                     value={data.title}
                     onChange={(e) => edit({ title: Array.from(e.target.value).slice(0, 20).join("") })}
-                    placeholder="写一个让人想点进来的标题…"
                   />
                 </div>
               </label>
@@ -1111,7 +1110,6 @@ function Editor({
                   maxLength={12000}
                   value={data.body}
                   onChange={(e) => edit({ body: e.target.value })}
-                  placeholder="在这里直接撰写正文，或让左侧摘星助手起草…"
                 />
               </label>
 
