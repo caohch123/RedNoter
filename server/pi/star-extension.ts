@@ -100,8 +100,8 @@ const askParamsSchema = z.object({
 });
 
 const renderCardsParamsSchema = z.object({
-  cards: z.array(cardSpecSchema).min(1).max(9)
-    .describe("1–9 张知识文字卡片定义。支持 vocab（单词/音标/释义/例句）、list（清单）、compare（对比）、quote（金句封面）、html（安全自定义 HTML/CSS）五种模板与 cream/mint/ink/night 配色。"),
+  cards: z.array(cardSpecSchema).min(1).max(20)
+    .describe("1–20 张知识文字卡片定义。支持 vocab（单词/音标/释义/例句）、list（清单）、compare（对比）、quote（金句封面）、html（安全自定义 HTML/CSS）五种模板与 cream/mint/ink/night 配色。"),
 });
 
 const generateImagesParamsSchema = z.object({
@@ -334,7 +334,7 @@ export function createStarExtension(bridge: StarBridge) {
         name: "star_render_cards",
         label: "生成文字卡片配图",
         description:
-          "把单词+音标+中文释义、干货清单、双栏对比、金句大字封面或自定义安全 HTML 排版批量渲染为清晰 PNG 图片（单次 1–9 张，零费用且音标文字 100% 准确）。"
+          "把单词+音标+中文释义、干货清单、双栏对比、金句大字封面或自定义安全 HTML 排版批量渲染为清晰 PNG 图片（单次 1–20 张，零费用且音标文字 100% 准确）。"
           + "只要用户需要单词卡、文字卡片、干货清单图、对比图、文字封面，调用此工具。未指定比例时工具会先询问，卡片内容过多时精简或拆分后重试。",
         parameters: schema(renderCardsParamsSchema),
         promptSnippet: "star_render_cards: 批量渲染高清文字卡片 / 单词音标卡 PNG",

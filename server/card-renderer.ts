@@ -794,7 +794,7 @@ export async function renderCardToPng(spec: CardSpec): Promise<Buffer> {
 }
 
 export async function renderCardsToPng(specs: CardSpec[], concurrency = 3): Promise<Buffer[]> {
-  if (!specs.length || specs.length > 9) throw new Error("单次卡片渲染数量必须在 1 到 9 张之间");
+  if (!specs.length || specs.length > 20) throw new Error("单次卡片渲染数量必须在 1 到 20 张之间");
   const browser = await chromium.launch({
     executablePath: await findBrowserExecutable(),
     chromiumSandbox: !(process.platform === "linux" && process.getuid?.() === 0),

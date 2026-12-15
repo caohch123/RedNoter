@@ -744,7 +744,7 @@ api.post(`${prefix}/runs/:id/undo`, async (req) => {
 
 const adoptMediaRequest = z.object({
   revision: z.number().int().nonnegative(),
-  imageIds: z.array(z.uuid()).max(9).default([]),
+  imageIds: z.array(z.uuid()).max(20).default([]),
   coverId: z.uuid().optional(),
   videoId: z.uuid().optional(),
 }).refine(
@@ -777,7 +777,7 @@ api.post(`${prefix}/drafts/:id/adopt-media`, async (req) => {
     }
     const data = draftSchema.parse(fresh.data);
     const mergedImages = [...new Set([...data.imageIds, ...input.imageIds])];
-    if (mergedImages.length > 9) throw invalid("配图最多只能保留 9 张，请先移除部分旧图后再试");
+    if (mergedImages.length > 20) throw invalid("配图最多只能保留 20 张，请先移除部分旧图后再试");
     const nextData = draftSchema.parse({
       ...data,
       imageIds: mergedImages,

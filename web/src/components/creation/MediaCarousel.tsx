@@ -91,7 +91,7 @@ export function MediaCarousel({ data, selection, select, edit, upload, uploadIma
     };
   }, [libraryOpen, debouncedQuery]);
 
-  const remainingSlots = Math.max(0, 9 - data.imageIds.length);
+  const remainingSlots = Math.max(0, 20 - data.imageIds.length);
 
   function openAddAction() {
     if (!onImportLibraryImages) {
@@ -190,10 +190,10 @@ export function MediaCarousel({ data, selection, select, edit, upload, uploadIma
                 ref={addBtnRef}
                 type="button"
                 className={styles.carouselThumbAdd}
-                disabled={data.imageIds.length >= 9}
+                disabled={data.imageIds.length >= 20}
                 aria-haspopup={onImportLibraryImages ? "menu" : undefined}
                 aria-expanded={onImportLibraryImages ? Boolean(addMenuPos) : undefined}
-                title={data.imageIds.length >= 9 ? "配图已达上限（9 张）" : "上传配图（本地上传或从素材库选择）"}
+                title={data.imageIds.length >= 20 ? "配图已达上限（20 张）" : "上传配图（本地上传或从素材库选择）"}
                 aria-label="上传配图"
                 onClick={openAddAction}
               >

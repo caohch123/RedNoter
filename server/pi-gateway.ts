@@ -258,7 +258,7 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     const id = draftParams(request);
     const body = z.object({
       ownerId: z.string().min(1),
-      cards: z.array(cardSpecSchema).min(1).max(9),
+      cards: z.array(cardSpecSchema).min(1).max(20),
       requestId: z.uuid().optional(),
     }).parse(request.body);
     const draft = await ownedDraft(body.ownerId, id);

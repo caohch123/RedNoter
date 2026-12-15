@@ -239,7 +239,7 @@ export function registerTier1Tests(registry) {
       await logo.waitFor();
       const gif = logo.locator('img[src$=".gif"]');
       assertEqual(await gif.count(), 0, "GIF should load on demand");
-      const heading = page.getByRole("heading", { name: "和摘星助手一起写这篇笔记" });
+      const heading = page.getByRole("heading", { name: /^Good (morning|noon|afternoon|night), welcome to StarPick!$/ });
       const top = (await heading.boundingBox()).y;
       await logo.press("Enter");
       await gif.waitFor();

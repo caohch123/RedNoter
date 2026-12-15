@@ -627,9 +627,9 @@ export function useCreation() {
       if (!files.length) return;
       const value = current.current;
       if (!value) return;
-      const remaining = 9 - value.data.imageIds.length;
-      if (remaining <= 0) throw new Error("配图最多 9 张");
-      if (files.length > remaining) throw new Error(`配图最多 9 张，当前还可上传 ${remaining} 张`);
+      const remaining = 20 - value.data.imageIds.length;
+      if (remaining <= 0) throw new Error("配图最多 20 张");
+      if (files.length > remaining) throw new Error(`配图最多 20 张，当前还可上传 ${remaining} 张`);
       for (const file of files) {
         if (file.size > 5 * 1024 * 1024) throw new Error("单张图片最多 5 MB");
       }

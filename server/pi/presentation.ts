@@ -11,7 +11,7 @@ const batchInfo = z.object({
     ratio: z.enum(["3:4", "9:16", "1:1", "16:9"]).optional(),
     duration: z.union([z.literal(5), z.literal(10)]).optional(),
     mode: z.enum(["textToVideo", "imageToVideo"]).optional(),
-  })).max(9),
+  })).max(20),
 });
 
 export type PiArtifact = { kind: "candidate"; toolCallId: string; runId: string }

@@ -53,7 +53,7 @@ export const fieldsSchema = z.object({ title, body: z.string().max(12000), tags 
 export const draftSchema = fieldsSchema.extend({
   coverId: z.uuid().nullable(),
   videoId: z.uuid().nullable().default(null),
-  imageIds: z.array(z.uuid()).max(9).refine((ids) => new Set(ids).size === ids.length).default([]),
+  imageIds: z.array(z.uuid()).max(20).refine((ids) => new Set(ids).size === ids.length).default([]),
   publishKind: z.enum(["image", "video"]).nullable().default(null),
   example: z.boolean().default(false),
   settings: settingsSchema,

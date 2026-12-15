@@ -224,8 +224,8 @@ export async function importSourceIntoDraft(
   const imageBytes = asImage && imageRefs[0] ? await mediaBytes(imageRefs[0].objectKey).catch(() => null) : null;
   const imageMime = imageBytes ? detectLibraryImageMime(imageBytes) : undefined;
   if (asImage && (!imageBytes || !imageMime)) throw invalid("该素材没有可用的图片文件");
-  if (input.intent === "gallery_image" && draftSchema.parse(draft.data).imageIds.length >= 9) {
-    throw invalid("每篇笔记最多选用 9 张配图");
+  if (input.intent === "gallery_image" && draftSchema.parse(draft.data).imageIds.length >= 20) {
+    throw invalid("每篇笔记最多选用 20 张配图");
   }
   const syncedImagePaths: string[] = [];
 
@@ -329,8 +329,8 @@ export async function importSourceIntoDraft(
             coverId: createdMediaId,
           });
         } else if (input.intent === "gallery_image") {
-          if (current.imageIds.length >= 9) {
-            throw invalid("每篇笔记最多选用 9 张配图");
+          if (current.imageIds.length >= 20) {
+            throw invalid("每篇笔记最多选用 20 张配图");
           }
           nextData = draftSchema.parse({
             ...current,

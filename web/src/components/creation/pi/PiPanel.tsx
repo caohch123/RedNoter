@@ -14,6 +14,8 @@ import { XhsReferenceCard } from "../XhsReferenceCard";
 import { useUserPreferences } from "@/components/workspace/UserPreferencesContext";
 import { BerryStarburst } from "@/components/ui/BerryStarburst";
 import { ThinkingPrismIcon } from "@/components/ui/ThinkingPrismIcon";
+import { AiStatus, type AiStatusState } from "./AiStatus";
+import { GridRevealPending, GridRevealThumb } from "./GridRevealImage";
 import { useCreationTheme } from "../CreationThemeToggle";
 import {
   buildFileTree,
@@ -179,10 +181,59 @@ function ThoughtSummary({ summary }: { summary: TurnSummary }) {
   </div>;
 }
 
-function ThinkingStatus() {
-  return <p className={styles.working} role="status">
-    <span className={styles.thinkingPulse} aria-hidden="true" />正在思考…
-  </p>;
+function getBeijingHour(now = new Date()): number {
+  const hourStr = new Intl.DateTimeFormat("en-US", {
+    timeZone: "Asia/Shanghai",
+    hour: "numeric",
+    hour12: false,
+  }).format(now);
+  const parsed = Number(hourStr);
+  if (!Number.isFinite(parsed)) return now.getHours();
+  return parsed === 24 ? 0 : parsed;
+}
+
+function getBeijingGreeting(now = new Date()): string {
+  const hour = getBeijingHour(now);
+  if (hour >= 5 && hour < 12) return "Good morning, welcome to StarPick!";
+  if (hour >= 12 && hour < 14) return "Good noon, welcome to StarPick!";
+  if (hour >= 14 && hour < 18) return "Good afternoon, welcome to StarPick!";
+  return "Good night, welcome to StarPick!";
+}
+
+function WelcomeGreeting() {
+  const [greeting, setGreeting] = useState(() => getBeijingGreeting());
+  useEffect(() => {
+    const sync = () => setGreeting(getBeijingGreeting());
+    const timer = window.setInterval(sync, 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <h3 className={styles.emptyTitle} lang="en">{greeting}</h3>;
+}
+
+function mapToolToAiStatus(toolName?: string): { state: AiStatusState; label?: string; detail?: string } {
+  if (!toolName) return { state: "thinking" };
+  if (toolName === "star_web_search" || toolName === "star_fetch_webpage" || toolName === "star_fetch_xhs_note") {
+    return { state: "researching", label: "联网检索资料", detail: toolLabels[toolName] };
+  }
+  if (toolName === "star_render_cards" || toolName === "star_generate_images" || toolName === "star_generate_video") {
+    return { state: "rendering", label: toolLabels[toolName] ?? "生成配图卡片" };
+  }
+  if (toolName === "star_stage_note") {
+    return { state: "writing", label: "整理并提交候选稿" };
+  }
+  if (
+    toolName === "star_note_snapshot"
+    || toolName === "star_search_materials"
+    || toolName === "star_search_topics"
+    || toolName === "star_import_material"
+    || toolName === "read"
+    || toolName === "ls"
+    || toolName === "grep"
+    || toolName === "find"
+  ) {
+    return { state: "analyzing", label: "分析参考与草稿", detail: toolLabels[toolName] };
+  }
+  return { state: "working", label: toolLabels[toolName] ?? "处理任务中" };
 }
 
 function AskCard({ request, answer }: { request: PiUiRequest; answer: (payload: PiUiAnswer) => Promise<boolean> }) {
@@ -659,8 +710,7 @@ function MediaGalleryCard({
             </> : <>
               <button type="button" className={styles.mediaThumbTrigger} onClick={() => onPreview({ url: item.url, label: item.label, mediaId: item.mediaId })}
                 title={`点击放大预览：${item.label}`}>
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={item.url} alt={item.label} loading="lazy" />
+                <GridRevealThumb src={item.url} alt={item.label} />
                 <span className={styles.mediaZoomBadge}><ZoomIn size={12} aria-hidden="true" /></span>
                 {(isCover || isImage) && <span className={styles.mediaStatusPill}>{isCover ? "封面" : "已入配图"}</span>}
               </button>
@@ -681,11 +731,13 @@ function MediaGalleryCard({
             {onResume && item.error?.includes("继续") && <button type="button" className={shell.tonal} onClick={() => onResume(item.runId)}>
               继续查询
             </button>}
-          </div> : <div className={styles.mediaStateBox} data-state="pending">
-            <Loader2 size={18} className={styles.spin} aria-hidden="true" />
-            <strong title={item.label}>{item.label}</strong>
-            <small>{item.isVideo ? "视频渲染中（约 1–3 分钟）…" : "生成中…"}</small>
-          </div>}
+          </div> : (
+            <GridRevealPending
+              label={item.label}
+              hint={item.isVideo ? "视频渲染中（约 1–3 分钟）…" : "生成中…"}
+              isVideo={item.isVideo}
+            />
+          )}
         </div>;
       })}
     </div>
@@ -903,6 +955,7 @@ function SessionPanel({
   const uploadAbort = useRef<AbortController | null>(null);
   const collectingUpload = useRef(false);
   const dragDepth = useRef(0);
+  const feedViewport = useRef<HTMLDivElement>(null);
   const feed = useRef<HTMLDivElement>(null);
   const pendingSelectionRef = useRef<{ start: number; end: number } | null>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -1658,7 +1711,55 @@ function SessionPanel({
   const isTurnActive = Boolean(isLiveTurn || hasUiRequest);
   const showCenteredEmpty = Boolean(storageKey) && enabled && session.status === "ready" && !hasMessages && !isTurnActive;
   const expanded = jotting;
+  const runningTool = [...session.tools].reverse().find((tool) => tool.status === "running");
   const showLiveAssistant = (isLiveTurn && !hasUiRequest) || timeline.orphanArtifacts.length > 0;
+  const [liveTurnStartedAt, setLiveTurnStartedAt] = useState<number | null>(null);
+  const liveActive = Boolean(isLiveTurn && !hasUiRequest);
+
+  useEffect(() => {
+    if (liveActive) {
+      setLiveTurnStartedAt((prev) => prev ?? Date.now());
+    } else {
+      setLiveTurnStartedAt(null);
+    }
+  }, [liveActive]);
+
+  const syncFeedEdgeBlur = useCallback(() => {
+    const vp = feedViewport.current;
+    const el = feed.current;
+    if (!vp || !el) return;
+    const fadeTop = !showCenteredEmpty && el.scrollTop > 6;
+    const fadeBottom = !showCenteredEmpty && el.scrollHeight - el.scrollTop - el.clientHeight > 6;
+    if (fadeTop) vp.setAttribute("data-fade-top", "true");
+    else vp.removeAttribute("data-fade-top");
+    if (fadeBottom) vp.setAttribute("data-fade-bottom", "true");
+    else vp.removeAttribute("data-fade-bottom");
+  }, [showCenteredEmpty]);
+
+  useEffect(() => {
+    const frame = requestAnimationFrame(syncFeedEdgeBlur);
+    return () => cancelAnimationFrame(frame);
+  }, [syncFeedEdgeBlur, session.messages.length, session.streaming, session.tools.length, timeline.totalInlineCount, showLiveAssistant]);
+
+  useEffect(() => {
+    const el = feed.current;
+    const inner = el?.firstElementChild;
+    if (!el) return;
+    const observer = new ResizeObserver(syncFeedEdgeBlur);
+    observer.observe(el);
+    if (inner) observer.observe(inner);
+    return () => observer.disconnect();
+  }, [syncFeedEdgeBlur]);
+
+  const activeAiStatus = session.retryInfo
+    ? {
+        state: "retrying" as const,
+        label: "模型高峰拥堵，正在自动重试",
+        detail: `第 ${session.retryInfo.attempt}/${session.retryInfo.maxAttempts} 次`,
+      }
+    : runningTool
+      ? mapToolToAiStatus(runningTool.name)
+      : { state: "thinking" as const };
   const imagePromptText = generateImagePrompt || "请结合当前笔记内容，为这篇小红书笔记生成配图。";
   const videoPromptText = generateVideoPrompt || "请结合当前笔记内容，为这篇小红书笔记生成一条 5 秒竖屏短视频。";
 
@@ -2142,18 +2243,21 @@ function SessionPanel({
       }}
     />
 
-    <div
-      ref={feed}
-      className={`${shell.panelBody} ${styles.feed}`}
-      data-empty={showCenteredEmpty ? "true" : undefined}
-      role="log"
-      aria-label="创作对话"
-      onScroll={() => {
-        const el = feed.current;
-        if (!el) return;
-        follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
-      }}
-    >
+    <div ref={feedViewport} className={styles.feedViewport}>
+      <div className={styles.feedEdgeBlurTop} aria-hidden="true" />
+      <div
+        ref={feed}
+        className={`${shell.panelBody} ${styles.feed}`}
+        data-empty={showCenteredEmpty ? "true" : undefined}
+        role="log"
+        aria-label="创作对话"
+        onScroll={() => {
+          const el = feed.current;
+          if (!el) return;
+          follow.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+          syncFeedEdgeBlur();
+        }}
+      >
       <div className={styles.feedInner}>
       {session.status === "error" && <div className={styles.notice} role="alert">
         <CircleAlert size={15} />{session.error}
@@ -2180,7 +2284,7 @@ function SessionPanel({
         <div className={styles.empty}>
           {!expanded && <>
             <WelcomeLogo />
-            <h3 className={styles.emptyTitle}>和摘星助手一起写这篇笔记</h3>
+            <WelcomeGreeting />
           </>}
 
           {composerNode}
@@ -2335,11 +2439,28 @@ function SessionPanel({
 
       {showLiveAssistant && <article className={styles.assistant}>
         <div className={styles.assistantBody}>
-          {session.retryInfo
-            ? <p className={styles.working}><Loader2 size={14} className={styles.spin} />模型高峰拥堵，正在自动重试（第 {session.retryInfo.attempt}/{session.retryInfo.maxAttempts} 次）…</p>
-            : session.streaming?.text
-              ? <Markdown text={session.streaming.text} />
-              : isLiveTurn && !hasUiRequest && <ThinkingStatus />}
+          {session.streaming?.text
+            ? (
+              <>
+                <Markdown text={session.streaming.text} />
+                {(session.retryInfo || runningTool) && (
+                  <AiStatus
+                    state={activeAiStatus.state}
+                    label={activeAiStatus.label}
+                    detail={activeAiStatus.detail}
+                    startedAt={liveTurnStartedAt}
+                  />
+                )}
+              </>
+            )
+            : isLiveTurn && !hasUiRequest && (
+              <AiStatus
+                state={activeAiStatus.state}
+                label={activeAiStatus.label}
+                detail={activeAiStatus.detail}
+                startedAt={liveTurnStartedAt}
+              />
+            )}
           {timeline.orphanArtifacts.map(renderArtifact)}
         </div>
       </article>}
@@ -2365,6 +2486,8 @@ function SessionPanel({
         <button type="button" aria-label="关闭提示" onClick={() => { setNotice(null); setRetry(null); }}><X size={12} /></button>
       </div>}
       </div>
+    </div>
+      <div className={styles.feedEdgeBlurBottom} aria-hidden="true" />
     </div>
 
     {!showCenteredEmpty && (
