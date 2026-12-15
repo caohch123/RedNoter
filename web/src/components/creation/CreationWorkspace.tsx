@@ -1347,6 +1347,14 @@ export function CreationWorkspace() {
   const defaultCanvasView = preferences.create.canvas.defaultView;
   const briefPinned = useSyncExternalStore(subscribeBriefPinned, readBriefPinned, () => false);
   const [briefOpen, setBriefOpen] = useState(false);
+  const briefShouldShow = Boolean(work.draft && !briefPinned && briefOpen);
+  const [prevBriefShow, setPrevBriefShow] = useState(briefShouldShow);
+  const [briefClosing, setBriefClosing] = useState(false);
+  if (prevBriefShow !== briefShouldShow) {
+    setPrevBriefShow(briefShouldShow);
+    setBriefClosing(!briefShouldShow);
+  }
+  const briefOverlayActive = briefShouldShow || briefClosing;
   const [libraryDraftId, setLibraryDraftId] = useState<string | null>(null);
   const { toasts, pushToast, dismissToast } = useEditorialToast();
 
@@ -1415,6 +1423,16 @@ export function CreationWorkspace() {
       window.history.replaceState(null, "", nextUrl);
     }
   }, [draft]);
+
+  useEffect(() => {
+    if (!briefClosing) return;
+    const timer = window.setTimeout(() => {
+      setBriefClosing(false);
+    }, 210);
+    return () => {
+      window.clearTimeout(timer);
+    };
+  }, [briefClosing]);
 
   useEffect(() => {
     if (!briefOpen || briefPinned) return;
@@ -1909,9 +1927,10 @@ export function CreationWorkspace() {
         />
       )}
 
-      {draft && !briefPinned && briefOpen && (
+      {draft && !briefPinned && briefOverlayActive && (
         <div
           className={styles.briefBackdrop}
+          data-state={briefShouldShow ? "open" : "closing"}
           role="dialog"
           aria-modal="true"
           aria-label="创作 Brief 设置"
@@ -1919,7 +1938,11 @@ export function CreationWorkspace() {
             if (event.target === event.currentTarget) setBriefOpen(false);
           }}
         >
-          <aside className={styles.briefDrawer} onClick={(event) => event.stopPropagation()}>
+          <aside
+            className={styles.briefDrawer}
+            data-state={briefShouldShow ? "open" : "closing"}
+            onClick={(event) => event.stopPropagation()}
+          >
             {briefContent}
           </aside>
         </div>

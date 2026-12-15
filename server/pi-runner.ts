@@ -1,5 +1,5 @@
 import "dotenv/config";
-import { planStepsSchema } from "./pi/ui.js";
+import { mediaPromptsSchema, planStepsSchema } from "./pi/ui.js";
 import { timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import { z } from "zod";
@@ -178,6 +178,7 @@ app.post("/drafts/:draftId/answer", async (request) => {
     cancelled: z.boolean().optional(),
     useRecommended: z.boolean().optional(),
     planSteps: planStepsSchema.optional(),
+    prompts: mediaPromptsSchema.optional(),
     answers: z.record(z.string(), z.union([z.string().max(1000), z.array(z.string().max(200)).max(10)])).optional(),
   }).parse(request.body);
   const entry = entryOf(draftId, body.ownerId);
@@ -188,6 +189,7 @@ app.post("/drafts/:draftId/answer", async (request) => {
     cancelled: body.cancelled,
     useRecommended: body.useRecommended,
     planSteps: body.planSteps,
+    prompts: body.prompts,
     answers: body.answers,
   });
   return { ok: true };

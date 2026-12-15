@@ -18,7 +18,7 @@ const STATE_LABELS: Record<AiStatusState, string> = {
   analyzing: "梳理上下文",
   rendering: "生成配图卡片",
   writing: "起草修改稿",
-  retrying: "高峰自动重试",
+  retrying: "正在尝试重连",
   working: "处理请求中",
 };
 
@@ -128,11 +128,15 @@ export function AiStatus({
   label,
   detail,
   startedAt,
+  onStop,
+  stopLabel,
 }: {
   state: AiStatusState;
   label?: string;
   detail?: string;
   startedAt?: number | null;
+  onStop?: () => void;
+  stopLabel?: string;
 }) {
   const [now, setNow] = useState(() => Date.now());
   const displayLabel = label || STATE_LABELS[state] || STATE_LABELS.thinking;
@@ -161,6 +165,11 @@ export function AiStatus({
         <span className={styles.aiStatusTimer} aria-label="耗时">
           {elapsedSec.toFixed(1)}s
         </span>
+      )}
+      {onStop && (
+        <button type="button" className={styles.aiStatusStopBtn} onClick={onStop}>
+          {stopLabel ?? "暂停"}
+        </button>
       )}
     </div>
   );

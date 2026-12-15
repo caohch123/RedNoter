@@ -367,6 +367,7 @@ function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (pay
   const [submitting, setSubmitting] = useState(false);
   const [editingPlan, setEditingPlan] = useState(false);
   const [steps, setSteps] = useState(() => (request.planSteps ?? []).map((text, id) => ({ id, text })));
+  const [mediaPrompts, setMediaPrompts] = useState<string[]>(() => (request.promptItems ?? []).map((item) => item.prompt));
   const nextStepId = useRef(steps.length);
   if (request.method === "notify") return null;
   if (request.method === "ask") return <AskCard request={request} answer={answer} />;
@@ -430,6 +431,55 @@ function UiRequestCard({ request, answer }: { request: PiUiRequest; answer: (pay
           {submitting ? "提交中…" : "确认并继续"}
         </button>
         <button type="button" className={shell.quiet} disabled={submitting} onClick={() => void sendPayload({ cancelled: true })}>取消</button>
+      </div>
+    </div>;
+  }
+  if (request.method === "media_confirm") {
+    const promptItems = request.promptItems ?? [];
+    const normalizedPrompts = promptItems.map((item, idx) => (mediaPrompts[idx] ?? item.prompt).trim());
+    const canConfirmMedia = promptItems.length > 0 && normalizedPrompts.every(Boolean);
+    return <div className={styles.askCard} role="group" aria-label={request.title ?? "确认生成"}>
+      <div className={styles.askHead}>
+        <Sparkles size={14} aria-hidden="true" />
+        <strong>{request.title || "确认生成"}</strong>
+      </div>
+      {request.summary && <p className={styles.uiSummary}>{request.summary}</p>}
+      <div className={styles.mediaPromptList}>
+        {promptItems.map((item, index) => (
+          <div key={`${item.label}-${index}`} className={styles.mediaPromptItem}>
+            <div className={styles.mediaPromptHead}>
+              <span>{index + 1}. {item.label}</span>
+              {item.meta && <span className={styles.mediaPromptMeta}>{item.meta}</span>}
+            </div>
+            <textarea
+              className={styles.mediaPromptTextarea}
+              aria-label={`${item.label} 提示词`}
+              rows={3}
+              maxLength={2000}
+              disabled={submitting}
+              value={mediaPrompts[index] ?? item.prompt}
+              onChange={(event) => {
+                const nextValue = event.target.value;
+                setMediaPrompts((prev) => promptItems.map((entry, idx) => (
+                  idx === index ? nextValue : (prev[idx] ?? entry.prompt)
+                )));
+              }}
+            />
+          </div>
+        ))}
+      </div>
+      <div className={styles.uiActions}>
+        <button
+          type="button"
+          className={shell.primary}
+          disabled={submitting || !canConfirmMedia}
+          onClick={() => void sendPayload({ confirmed: true, prompts: normalizedPrompts })}
+        >
+          {submitting ? "提交中…" : "确认并生成"}
+        </button>
+        <button type="button" className={shell.quiet} disabled={submitting} onClick={() => void sendPayload({ cancelled: true })}>
+          取消
+        </button>
       </div>
     </div>;
   }
@@ -1086,7 +1136,7 @@ function SessionPanel({
     }
   }, [session, piReady, piReadinessReason, revision, workspaceRefs, onSync, onRefreshRuns]);
 
-  const piBusy = Boolean(sending || session.state?.busy || session.streaming);
+  const piBusy = Boolean(sending || session.state?.busy || session.streaming || session.retryInfo);
   const hasPendingUi = session.uiRequests.length > 0;
   useEffect(() => {
     onStatusChange?.({
@@ -1495,7 +1545,7 @@ function SessionPanel({
     await fire(prompt, "send", "chat");
   };
 
-  const busy = session.state?.busy ?? false;
+  const busy = Boolean(session.state?.busy || session.retryInfo);
   const currentModel = session.state?.model ?? null;
   const modelOptions = useMemo(() => {
     const base = [...session.models];
@@ -1754,8 +1804,7 @@ function SessionPanel({
   const activeAiStatus = session.retryInfo
     ? {
         state: "retrying" as const,
-        label: "模型高峰拥堵，正在自动重试",
-        detail: `第 ${session.retryInfo.attempt}/${session.retryInfo.maxAttempts} 次`,
+        label: `正在尝试重连 ${session.retryInfo.attempt}/${session.retryInfo.maxAttempts}`,
       }
     : runningTool
       ? mapToolToAiStatus(runningTool.name)
@@ -2395,31 +2444,35 @@ function SessionPanel({
           <div className={styles.assistantBody}>
             {summary && summary.sources.length > 0 && <ThoughtSummary summary={summary} />}
             {body && <Markdown text={body} />}
-            {isErrorTurn && !body && <div className={styles.assistantErrorCard} role="alert">
-              <div className={styles.assistantErrorHead}>
-                <CircleAlert size={14} aria-hidden="true" />
-                <strong>模型回复失败{messageModel ? `（${messageModel}）` : ""}</strong>
+            {isErrorTurn && !body && (
+              <div className={styles.assistantErrorInline} role="alert">
+                <p className={styles.assistantErrorText}>
+                  模型回复失败{messageModel ? `（${messageModel}）` : ""}：{formatPiModelError(errorMessage)}
+                </p>
+                {isLatestAssistant && retryPromptText && (
+                  <div className={styles.assistantErrorActions}>
+                    <button
+                      type="button"
+                      className={styles.assistantErrorLink}
+                      disabled={sending || busy}
+                      onClick={() => { void handleRetryTurn(retryPromptText, false); }}
+                    >
+                      <RotateCcw size={12} aria-hidden="true" />重试
+                    </button>
+                    {canSwitchFallback && fallbackModel && (
+                      <button
+                        type="button"
+                        className={styles.assistantErrorLink}
+                        disabled={sending || busy}
+                        onClick={() => { void handleRetryTurn(retryPromptText, true); }}
+                      >
+                        <Zap size={12} aria-hidden="true" />切换回 {fallbackModel.name} 并重试
+                      </button>
+                    )}
+                  </div>
+                )}
               </div>
-              <p className={styles.assistantErrorText}>{formatPiModelError(errorMessage)}</p>
-              {isLatestAssistant && retryPromptText && <div className={styles.assistantErrorActions}>
-                <button
-                  type="button"
-                  className={shell.tonal}
-                  disabled={sending || busy}
-                  onClick={() => { void handleRetryTurn(retryPromptText, false); }}
-                >
-                  <RotateCcw size={13} aria-hidden="true" />重试
-                </button>
-                {canSwitchFallback && fallbackModel && <button
-                  type="button"
-                  className={shell.primary}
-                  disabled={sending || busy}
-                  onClick={() => { void handleRetryTurn(retryPromptText, true); }}
-                >
-                  <Zap size={13} aria-hidden="true" />切换回 {fallbackModel.name} 并重试
-                </button>}
-              </div>}
-            </div>}
+            )}
             {isAbortedEmpty && <p className={styles.abortedNote}>已中止本次生成</p>}
             {body && <div className={styles.messageActions}>
               <button type="button" title="复制这条回复" aria-label="复制这条回复" onClick={async () => {
@@ -2449,6 +2502,8 @@ function SessionPanel({
                     label={activeAiStatus.label}
                     detail={activeAiStatus.detail}
                     startedAt={liveTurnStartedAt}
+                    onStop={session.retryInfo ? () => { void session.stop(); } : undefined}
+                    stopLabel="暂停"
                   />
                 )}
               </>
@@ -2459,6 +2514,8 @@ function SessionPanel({
                 label={activeAiStatus.label}
                 detail={activeAiStatus.detail}
                 startedAt={liveTurnStartedAt}
+                onStop={session.retryInfo ? () => { void session.stop(); } : undefined}
+                stopLabel="暂停"
               />
             )}
           {timeline.orphanArtifacts.map(renderArtifact)}

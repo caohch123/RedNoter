@@ -1770,6 +1770,58 @@
   gap: 8px;
 }
 
+.mediaPromptList {
+  display: grid;
+  gap: 12px;
+}
+
+.mediaPromptItem {
+  display: grid;
+  gap: 6px;
+}
+
+.mediaPromptHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.mediaPromptMeta {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.mediaPromptTextarea {
+  width: 100%;
+  min-width: 0;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: var(--bg-surface);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 12.5px;
+  line-height: 1.6;
+  resize: vertical;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.mediaPromptTextarea:focus {
+  border-color: var(--accent);
+}
+
+.mediaPromptTextarea:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
 /* ---------- 辅助提示 / 工作区资料抽屉 / 错误卡 ---------- */
 
 .notice {
@@ -1808,33 +1860,46 @@
   cursor: pointer;
 }
 
-.assistantErrorCard {
-  padding: 12px;
-  border-radius: 10px;
-  border: 1px solid var(--danger-border);
-  background: var(--danger-soft);
+.assistantErrorInline {
   display: grid;
-  gap: 8px;
-}
-
-.assistantErrorHead {
-  display: flex;
-  align-items: center;
   gap: 6px;
-  color: var(--danger);
-  font-size: 13px;
+  padding: 2px 0;
 }
 
 .assistantErrorText {
   margin: 0;
-  font-size: 12.5px;
-  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--danger);
 }
 
 .assistantErrorActions {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 12px;
+}
+
+.assistantErrorLink {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 130ms ease;
+}
+
+.assistantErrorLink:hover:not(:disabled) {
+  color: var(--ink);
+}
+
+.assistantErrorLink:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .wsCard {
@@ -2412,6 +2477,23 @@
   font-size: 11.5px;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
+}
+
+.aiStatusStopBtn {
+  margin-left: 4px;
+  padding: 1px 6px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--muted);
+  font-size: 12px;
+  cursor: pointer;
+  transition: color 130ms ease, background-color 130ms ease;
+}
+
+.aiStatusStopBtn:hover {
+  color: var(--ink);
+  background: var(--bg-subtle);
 }
 
 @keyframes ai-status-shimmer {

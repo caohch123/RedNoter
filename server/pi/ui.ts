@@ -3,6 +3,13 @@ import type { ExtensionUIContext } from "@earendil-works/pi-coding-agent";
 import { z } from "zod";
 
 export const planStepsSchema = z.array(z.string().trim().min(1).max(200)).min(1).max(12);
+export const mediaPromptsSchema = z.array(z.string().trim().min(1).max(2000)).min(1).max(6);
+
+export type MediaPromptItem = {
+  label: string;
+  meta?: string;
+  prompt: string;
+};
 
 export type UiAnswer = {
   value?: string;
@@ -11,6 +18,7 @@ export type UiAnswer = {
   answers?: Record<string, string | string[]>;
   useRecommended?: boolean;
   planSteps?: string[];
+  prompts?: string[];
 };
 
 export type AskQuestionOption = {
@@ -36,13 +44,14 @@ export type AskUserAnswer = {
 
 export type UiRequest = {
   id: string;
-  method: "select" | "confirm" | "plan" | "input" | "editor" | "ask" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
+  method: "select" | "confirm" | "plan" | "media_confirm" | "input" | "editor" | "ask" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
   title?: string;
   summary?: string;
   message?: string;
   options?: readonly string[];
   questions?: AskQuestionItem[];
   planSteps?: string[];
+  promptItems?: MediaPromptItem[];
   placeholder?: string;
   prefill?: string;
   text?: string;
@@ -183,6 +192,17 @@ export function createUiContext(emit: (request: UiRequest) => void, onPendingCha
     confirmPlan(payload: { title: string; steps: string[] }, signal?: AbortSignal) {
       return dialog<string[] | null>({ method: "plan", title: payload.title, planSteps: payload.steps }, null, undefined, signal);
     },
+    confirmPrompts(
+      payload: { title: string; summary?: string; items: MediaPromptItem[] },
+      opts?: { signal?: AbortSignal; timeout?: number },
+    ) {
+      return dialog<string[] | null>(
+        { method: "media_confirm", title: payload.title, summary: payload.summary, promptItems: payload.items },
+        null,
+        opts?.timeout,
+        opts?.signal,
+      );
+    },
     respond(id: string, payload: UiAnswer) {
       const item = pending.get(id);
       if (!item) return false;
@@ -190,6 +210,21 @@ export function createUiContext(emit: (request: UiRequest) => void, onPendingCha
         item.resolve(payload.confirmed && !payload.cancelled
           ? planStepsSchema.parse(payload.planSteps ?? item.request.planSteps)
           : null);
+        return true;
+      }
+      if (item.request.method === "media_confirm") {
+        if (!payload.confirmed || payload.cancelled) {
+          item.resolve(null);
+          return true;
+        }
+        const expectedCount = item.request.promptItems?.length ?? 0;
+        const parsed = mediaPromptsSchema.parse(
+          payload.prompts ?? (item.request.promptItems ?? []).map((entry) => entry.prompt),
+        );
+        if (parsed.length !== expectedCount) {
+          throw new Error("提示词数量与待确认方案不一致");
+        }
+        item.resolve(parsed);
         return true;
       }
       if (item.request.method === "ask") {

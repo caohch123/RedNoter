@@ -547,8 +547,10 @@ export function usePiSession(draftId: string | undefined, enabled: boolean) {
 
   const stop = useCallback(async () => {
     if (!activeKey) return;
-    await pi.stop(activeKey).catch((cause) => notify(cause instanceof Error ? cause.message : "停止失败", "error"));
-  }, [activeKey, notify]);
+    await pi.stop(activeKey)
+      .then(() => updateKeyStore(activeKey, (prev) => (prev.retryInfo ? { ...prev, retryInfo: null } : prev)))
+      .catch((cause) => notify(cause instanceof Error ? cause.message : "停止失败", "error"));
+  }, [activeKey, notify, updateKeyStore]);
 
   const answer = useCallback(async (
     request: PiUiRequest,

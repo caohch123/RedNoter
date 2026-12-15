@@ -19,7 +19,7 @@ import type {
   PiTopicSearchResult,
 } from "./internal.js";
 import type { PiTurnContext } from "./turn.js";
-import { planStepsSchema, type AskQuestionItem, type AskUserAnswer } from "./ui.js";
+import { planStepsSchema, type AskQuestionItem, type AskUserAnswer, type MediaPromptItem } from "./ui.js";
 
 export type StarNote = {
   title: string; body: string; tags: string[]; revision: number;
@@ -60,6 +60,10 @@ export type StarBridge = {
     signal?: AbortSignal,
   ): Promise<AskUserAnswer>;
   confirmPlan?(input: { title: string; steps: string[] }, signal?: AbortSignal): Promise<string[] | null>;
+  confirmPrompts?(
+    input: { title: string; summary?: string; items: MediaPromptItem[] },
+    opts?: { signal?: AbortSignal; timeout?: number },
+  ): Promise<string[] | null>;
   /** 批量把结构化卡片（单词卡/清单/对比/金句/定制HTML）渲染为 PNG 配图。 */
   renderCards?(input: { cards: CardSpec[]; requestId: string }): Promise<MediaBatchResult>;
   /** 调用百炼异步生成写实/氛围/艺术配图。 */
@@ -381,15 +385,32 @@ export function createStarExtension(bridge: StarBridge) {
           const selection = await resolveRatio(input.items, ctx.ui, signal);
           if (!selection) return noRatio;
           const { items } = selection;
-          const description = items.map(({ label, ratio, prompt }, index) =>
-            `${index + 1}. ${label}（${ratio}）\n${prompt}`).join("\n\n");
-          const approved = await ctx.ui.confirm(`确认生成 ${items.length} 张 AI 配图`,
-            `预计消耗 ${items.length * rates.image} 积分（每张 ${rates.image} 积分），并使用百炼额度。\n\n${description}`, { signal, timeout: 120_000 });
-          const current = bridge.currentTurn?.();
-          if (approved !== true || signal?.aborted || current?.requestId !== turnRequestId || current.sessionId !== sessionId) {
-            return { content: [{ type: "text" as const, text: "用户未确认当前生图方案，未提交付费任务。" }], details: undefined };
+          let finalItems = items;
+          if (bridge.confirmPrompts) {
+            const editedPrompts = await bridge.confirmPrompts(
+              {
+                title: `确认生成 ${items.length} 张 AI 配图`,
+                summary: `预计消耗 ${items.length * rates.image} 积分（每张 ${rates.image} 积分），并使用百炼额度。`,
+                items: items.map(({ label, ratio, prompt }) => ({ label, meta: ratio, prompt })),
+              },
+              { signal, timeout: 120_000 },
+            );
+            const current = bridge.currentTurn?.();
+            if (!editedPrompts || editedPrompts.length !== items.length || signal?.aborted || current?.requestId !== turnRequestId || current.sessionId !== sessionId) {
+              return { content: [{ type: "text" as const, text: "用户未确认当前生图方案，未提交付费任务。" }], details: undefined };
+            }
+            finalItems = items.map((entry, idx) => ({ ...entry, prompt: editedPrompts[idx]! }));
+          } else {
+            const description = items.map(({ label, ratio, prompt }, index) =>
+              `${index + 1}. ${label}（${ratio}）\n${prompt}`).join("\n\n");
+            const approved = await ctx.ui.confirm(`确认生成 ${items.length} 张 AI 配图`,
+              `预计消耗 ${items.length * rates.image} 积分（每张 ${rates.image} 积分），并使用百炼额度。\n\n${description}`, { signal, timeout: 120_000 });
+            const current = bridge.currentTurn?.();
+            if (approved !== true || signal?.aborted || current?.requestId !== turnRequestId || current.sessionId !== sessionId) {
+              return { content: [{ type: "text" as const, text: "用户未确认当前生图方案，未提交付费任务。" }], details: undefined };
+            }
           }
-          const batch = await bridge.generateImages({ items, sessionId, turnRequestId, revision: turn.note.revision,
+          const batch = await bridge.generateImages({ items: finalItems, sessionId, turnRequestId, revision: turn.note.revision,
             approvalId: piImageApprovalId(bridge.draftId, sessionId, turnRequestId, id) });
           selection.remember();
           return {
@@ -424,17 +445,34 @@ export function createStarExtension(bridge: StarBridge) {
           const { sessionId, requestId: turnRequestId } = turn;
           const modeLabel = item.mode === "imageToVideo" ? "图生视频（基于当前封面/配图作为首帧）" : "文生视频";
           const ratioText = item.mode === "imageToVideo" ? "跟随首帧图片比例" : item.ratio;
-          const approved = await ctx.ui.confirm(
-            `确认生成 ${item.duration} 秒 AI 视频`,
-            `此操作将消耗百炼视频额度（10 积分，约需 1–3 分钟）。\n\n模式：${modeLabel}\n时长：${item.duration} 秒\n比例：${ratioText}\n标题：${item.label}\n\n画面描述：\n${item.prompt}`,
-            { signal, timeout: 120_000 },
-          );
-          const current = bridge.currentTurn?.();
-          if (approved !== true || signal?.aborted || current?.requestId !== turnRequestId || current.sessionId !== sessionId) {
-            return { content: [{ type: "text" as const, text: "用户未确认当前视频生成方案，未提交付费任务。" }], details: undefined };
+          let finalItem = item;
+          if (bridge.confirmPrompts) {
+            const editedPrompts = await bridge.confirmPrompts(
+              {
+                title: `确认生成 ${item.duration} 秒 AI 视频`,
+                summary: `此操作将消耗百炼视频额度（${rates.video} 积分，约需 1–3 分钟）。模式：${modeLabel} · 时长：${item.duration} 秒 · 比例：${ratioText}`,
+                items: [{ label: item.label, meta: `${item.duration}s · ${ratioText}`, prompt: item.prompt }],
+              },
+              { signal, timeout: 120_000 },
+            );
+            const current = bridge.currentTurn?.();
+            if (!editedPrompts || editedPrompts.length !== 1 || signal?.aborted || current?.requestId !== turnRequestId || current.sessionId !== sessionId) {
+              return { content: [{ type: "text" as const, text: "用户未确认当前视频生成方案，未提交付费任务。" }], details: undefined };
+            }
+            finalItem = { ...item, prompt: editedPrompts[0]! };
+          } else {
+            const approved = await ctx.ui.confirm(
+              `确认生成 ${item.duration} 秒 AI 视频`,
+              `此操作将消耗百炼视频额度（${rates.video} 积分，约需 1–3 分钟）。\n\n模式：${modeLabel}\n时长：${item.duration} 秒\n比例：${ratioText}\n标题：${item.label}\n\n画面描述：\n${item.prompt}`,
+              { signal, timeout: 120_000 },
+            );
+            const current = bridge.currentTurn?.();
+            if (approved !== true || signal?.aborted || current?.requestId !== turnRequestId || current.sessionId !== sessionId) {
+              return { content: [{ type: "text" as const, text: "用户未确认当前视频生成方案，未提交付费任务。" }], details: undefined };
+            }
           }
           const batch = await bridge.generateVideo({
-            item,
+            item: finalItem,
             sessionId,
             turnRequestId,
             revision: turn.note.revision,

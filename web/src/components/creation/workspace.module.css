@@ -548,6 +548,15 @@
   backdrop-filter: blur(2px);
 }
 
+.briefBackdrop[data-state="open"] {
+  animation: briefFadeIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.briefBackdrop[data-state="closing"] {
+  pointer-events: none;
+  animation: briefFadeOut 200ms cubic-bezier(0.4, 0, 1, 1) both;
+}
+
 :global(html[data-creation-mode="dark"]) .briefBackdrop {
   background: rgba(8, 7, 6, 0.56);
 }
@@ -561,7 +570,15 @@
   flex-direction: column;
   border-right: 1px solid var(--line-strong);
   box-shadow: var(--shadow-modal);
-  animation: drawerSlideIn 140ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  will-change: opacity, transform;
+}
+
+.briefDrawer[data-state="open"] {
+  animation: briefDrawerIn 220ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.briefDrawer[data-state="closing"] {
+  animation: briefDrawerOut 200ms cubic-bezier(0.4, 0, 1, 1) both;
 }
 
 .panel[data-rail="true"],
@@ -596,12 +613,50 @@
   background: var(--bg-rail);
 }
 
-@keyframes drawerSlideIn {
+@keyframes briefFadeIn {
   from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes briefFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes briefDrawerIn {
+  from {
+    opacity: 0;
     transform: translateX(-14px);
   }
   to {
-    transform: none;
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes briefDrawerOut {
+  from {
+    opacity: 1;
+    transform: translateX(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateX(-14px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .briefBackdrop,
+  .briefDrawer {
+    animation-duration: 0.01ms !important;
   }
 }
 
@@ -908,6 +963,20 @@
   display: flex;
   justify-content: space-between;
   gap: 8px;
+}
+
+.stepActions button {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  padding: 4px 2px;
+  height: auto;
+  color: var(--muted);
+}
+
+.stepActions button:hover:not(:disabled) {
+  background: transparent;
+  color: var(--ink);
 }
 
 .actionHint {
@@ -1842,11 +1911,12 @@
 
 .diffToolbar {
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 10px 12px;
+  gap: 6px;
+  padding: 6px 8px;
+  min-width: 0;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--bg-rail);
@@ -1856,20 +1926,39 @@
 .diffActions {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
+}
+
+.diffMeta {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.diffActions {
+  flex-shrink: 0;
+}
+
+.diffActions button {
+  white-space: nowrap;
+  padding: 4px 7px;
+  font-size: 11px;
+  height: 26px;
+  gap: 3px;
 }
 
 .diffBadge {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
+  gap: 4px;
+  padding: 2px 6px;
   border-radius: 999px;
   border: 1px solid var(--line);
   background: var(--bg-surface);
   color: var(--ink);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
 }
 
 .diffBadge[data-applied="true"] {
@@ -1878,12 +1967,17 @@
 }
 
 .diffSelect {
-  padding: 4px 8px;
+  min-width: 0;
+  max-width: 110px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 3px 6px;
   border-radius: 7px;
   border: 1px solid var(--line);
   background: var(--bg-surface);
   color: var(--ink);
-  font-size: 12px;
+  font-size: 11px;
 }
 
 .diffBlock {

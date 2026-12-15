@@ -570,3 +570,123 @@ test("出图沿用明确比例，独立任务重新选择，取消或切换对�
   turn.requestId = "5";
   assert.equal(await resolve(items, { select: async (_, opts) => { turn.sessionId = "other"; return opts[0]; } }), undefined);
 });
+
+test("confirmPrompts 支持 AI 配图与视频确认卡直接编辑提示词并校验空值", async () => {
+  type RegisteredTool = {
+    name: string;
+    execute: (id: string, params: unknown, signal?: AbortSignal, onUpdate?: unknown, ctx?: unknown) => Promise<{
+      content: { type: string; text: string }[];
+    }>;
+  };
+  const tools = new Map<string, RegisteredTool>();
+  const ui = createUiContext(() => undefined);
+  let capturedImages: { label: string; prompt: string; ratio: string }[] = [];
+  let capturedVideo: { label: string; prompt: string; duration: number; ratio: string; mode: string } | null = null;
+  const note = {
+    title: "AI Agent", body: "正文", tags: ["AI"], revision: 2,
+    facts: "", audience: "", mode: "original" as const, topic: "Agent", referenceTitle: null,
+  };
+
+  const extension = createStarExtension({
+    draftId: "11111111-1111-4111-8111-111111111111",
+    currentTurn() {
+      return {
+        requestId: "11111111-1111-4111-8111-111111111111",
+        sessionId: "pi-session-edit-prompts",
+        userText: "帮我生成 3:4 配图与 9:16 短视频",
+        kind: "chat",
+        note,
+      };
+    },
+    async readNote() { return note; },
+    async stageNote() { return { runId: "22222222-2222-4222-8222-222222222222", revision: 2 }; },
+    async askUser() { return { answers: {}, useRecommended: true }; },
+    confirmPrompts: (payload, opts) => ui.confirmPrompts(payload, opts),
+    async generateImages(input) {
+      capturedImages = input.items;
+      return {
+        engine: "bailian",
+        revision: input.revision,
+        items: input.items.map((item, idx) => ({
+          mediaId: `55555555-5555-4555-8555-55555555550${idx + 1}`,
+          runId: `55555555-5555-4555-8555-55555555550${idx + 1}`,
+          url: `/v1/creation/media/55555555-5555-4555-8555-55555555550${idx + 1}`,
+          label: item.label,
+          status: "queued" as const,
+        })),
+      };
+    },
+    async generateVideo(input) {
+      capturedVideo = input.item;
+      return {
+        engine: "bailian",
+        revision: input.revision,
+        items: [{
+          mediaId: "66666666-6666-4666-8666-666666666601",
+          runId: "66666666-6666-4666-8666-666666666601",
+          url: "/v1/creation/media/66666666-6666-4666-8666-666666666601",
+          label: input.item.label,
+          mediaType: "video",
+          status: "queued" as const,
+        }],
+      };
+    },
+  });
+
+  extension.factory({
+    registerTool(tool: RegisteredTool) { tools.set(tool.name, tool); },
+  } as unknown as ExtensionAPI);
+
+  const imgTool = tools.get("star_generate_images")!;
+  const imgPromise = imgTool.execute("img-edit", {
+    items: [
+      { label: "带字封面", ratio: "3:4", prompt: "原始封面提示词" },
+      { label: "流程卡", ratio: "3:4", prompt: "原始流程卡提示词" },
+    ],
+  }, undefined, undefined, { ui: ui.context });
+  await new Promise((r) => setImmediate(r));
+  const [imgReq] = ui.pendingRequests();
+  assert.equal(imgReq.method, "media_confirm");
+  assert.equal(imgReq.promptItems?.length, 2);
+  assert.throws(() => ui.respond(imgReq.id, { confirmed: true, prompts: ["有效提示词", "   "] }));
+  assert.throws(() => ui.respond(imgReq.id, { confirmed: true, prompts: ["只有一条"] }));
+  assert.equal(ui.pendingCount(), 1);
+  assert.equal(ui.respond(imgReq.id, {
+    confirmed: true,
+    prompts: ["  编辑后的封面提示词：暖米白质感  ", "编辑后的流程卡提示词"],
+  }), true);
+  await imgPromise;
+  assert.deepEqual(capturedImages.map((item) => item.prompt), [
+    "编辑后的封面提示词：暖米白质感",
+    "编辑后的流程卡提示词",
+  ]);
+
+  const vidTool = tools.get("star_generate_video")!;
+  const vidPromise = vidTool.execute("vid-edit", {
+    label: "竖屏开箱",
+    mode: "textToVideo",
+    duration: 5,
+    ratio: "9:16",
+    prompt: "原始视频提示词",
+  }, undefined, undefined, { ui: ui.context });
+  await new Promise((r) => setImmediate(r));
+  const [vidReq] = ui.pendingRequests();
+  assert.equal(vidReq.method, "media_confirm");
+  assert.equal(vidReq.promptItems?.[0]?.meta, "5s · 9:16");
+  assert.equal(ui.respond(vidReq.id, { confirmed: true, prompts: ["修改后的视频运镜提示词"] }), true);
+  await vidPromise;
+  assert.equal(capturedVideo?.prompt, "修改后的视频运镜提示词");
+
+  const cancelledPromise = vidTool.execute("vid-cancel", {
+    label: "取消测试",
+    mode: "textToVideo",
+    duration: 5,
+    ratio: "9:16",
+    prompt: "不会提交",
+  }, undefined, undefined, { ui: ui.context });
+  await new Promise((r) => setImmediate(r));
+  const [cancelReq] = ui.pendingRequests();
+  assert.equal(ui.respond(cancelReq.id, { cancelled: true }), true);
+  const cancelRes = await cancelledPromise;
+  assert.match(cancelRes.content[0].text, /未提交付费任务/);
+});

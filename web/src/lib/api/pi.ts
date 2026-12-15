@@ -117,6 +117,12 @@ export type PiAskQuestion = {
   allowCustom?: boolean;
 };
 
+export type PiMediaPromptItem = {
+  label: string;
+  meta?: string;
+  prompt: string;
+};
+
 export type PiUiAnswer = {
   value?: string;
   confirmed?: boolean;
@@ -124,17 +130,19 @@ export type PiUiAnswer = {
   useRecommended?: boolean;
   answers?: Record<string, string | string[]>;
   planSteps?: string[];
+  prompts?: string[];
 };
 
 export type PiUiRequest = {
   id: string;
-  method: "select" | "confirm" | "plan" | "input" | "editor" | "ask" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
+  method: "select" | "confirm" | "plan" | "media_confirm" | "input" | "editor" | "ask" | "notify" | "setStatus" | "setWidget" | "setTitle" | "set_editor_text";
   title?: string;
   summary?: string;
   message?: string;
   options?: string[];
   questions?: PiAskQuestion[];
   planSteps?: string[];
+  promptItems?: PiMediaPromptItem[];
   placeholder?: string;
   prefill?: string;
   text?: string;

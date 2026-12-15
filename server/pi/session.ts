@@ -202,6 +202,7 @@ export class DraftSession {
               ...this.options.bridge,
               askUser: (payload, signal) => this.askUser(payload, signal),
               confirmPlan: async (payload, signal) => this.ui?.confirmPlan(payload, signal) ?? null,
+              confirmPrompts: async (payload, opts) => this.ui?.confirmPrompts(payload, opts) ?? null,
               currentTurn: () => this.activeRequest?.turn
                 ? { ...this.activeRequest.turn, requestId: this.activeRequest.requestId, sessionId: this.activeRequest.sessionId }
                 : undefined,
@@ -363,7 +364,7 @@ export class DraftSession {
       this.state = { steering: [...(update.steering ?? [])], followUp: [...(update.followUp ?? [])] };
       this.options.log.append("state", this.liveState());
     }
-    if (type === "agent_start" || type === "agent_settled" || type === "agent_end") {
+    if (type === "agent_start" || type === "agent_settled" || type === "agent_end" || type === "auto_retry_start" || type === "auto_retry_end") {
       this.options.log.append("state", this.liveState());
     }
     if (type === "thinking_level_changed") {
@@ -381,7 +382,7 @@ export class DraftSession {
       model: this.modelInfo() ?? null,
       thinkingLevel: session?.thinkingLevel ?? "off",
       availableThinkingLevels: session?.getAvailableThinkingLevels() ?? ["off"],
-      busy: this.promptStarting || Boolean(session?.isStreaming),
+      busy: this.promptStarting || Boolean(session?.isStreaming) || Boolean(session?.isRetrying),
       compacting: Boolean(session?.isCompacting),
       steering: this.state.steering,
       followUp: this.state.followUp,
@@ -441,7 +442,7 @@ export class DraftSession {
       model: this.modelInfo(),
       thinkingLevel: session?.thinkingLevel ?? "off",
       availableThinkingLevels: session?.getAvailableThinkingLevels() ?? ["off"],
-      busy: this.promptStarting || Boolean(session?.isStreaming),
+      busy: this.promptStarting || Boolean(session?.isStreaming) || Boolean(session?.isRetrying),
       compacting: Boolean(session?.isCompacting),
       steering: this.state.steering,
       followUp: this.state.followUp,
@@ -574,6 +575,7 @@ export class DraftSession {
     const dropped = session.clearQueue();
     for (const request of [...this.pendingRequests.values()]) this.finish(request, "cancelled");
     this.ui?.cancelAll();
+    if (session.isRetrying) session.abortRetry();
     if (session.isStreaming) await session.abort().catch(() => undefined);
     await Promise.race([session.waitForIdle(), new Promise((resolve) => setTimeout(resolve, 3000))]).catch(() => undefined);
     this.options.log.append("state", { ...this.liveState(), dropped });
