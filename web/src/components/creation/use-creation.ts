@@ -39,6 +39,7 @@ export function useCreation() {
   const cleanData = useRef<Data | null>(null);
   const cleanName = useRef<string | null>(null);
   const saving = useRef<Promise<Draft | null> | null>(null);
+  const lastFlushError = useRef("");
   const locked = useRef(false);
   const conflicted = useRef(false);
   const [draft, setDraft] = useState<Draft | null>(null);
@@ -231,6 +232,7 @@ export function useCreation() {
 
   const flush = useCallback(async () => {
     while (saving.current) await saving.current;
+    lastFlushError.current = "";
     if (conflicted.current) return null;
     const value = current.current;
     if (!value || (value.data === cleanData.current && value.name === cleanName.current)) return value;
@@ -252,8 +254,10 @@ export function useCreation() {
       } catch (cause) {
         const versionChanged = cause instanceof ApiError && cause.status === 409;
         if (versionChanged) markConflict(true);
+        const reason = versionChanged ? "" : message(cause);
+        lastFlushError.current = reason;
         setState("未保存");
-        setError(versionChanged ? "" : message(cause));
+        setError(reason);
         return null;
       }
     })();
@@ -262,6 +266,35 @@ export function useCreation() {
     if (saving.current === operation) saving.current = null;
     return result;
   }, [refreshDrafts, markConflict, showDraft]);
+
+  const syncForExplicitAction = useCallback(async (): Promise<Draft> => {
+    const flushed = await flush();
+    if (flushed) return flushed;
+    const local = current.current;
+    if (!local) throw new Error("当前没有可操作的工作稿。");
+    if (conflicted.current) {
+      const latest = await creation.detail(local.id);
+      const prevClean = cleanData.current;
+      const mergedData: Data = {
+        ...local.data,
+        coverId: prevClean && local.data.coverId === prevClean.coverId ? latest.data.coverId : local.data.coverId,
+        videoId: prevClean && local.data.videoId === prevClean.videoId ? latest.data.videoId : local.data.videoId,
+        imageIds: prevClean && JSON.stringify(local.data.imageIds) === JSON.stringify(prevClean.imageIds)
+          ? latest.data.imageIds
+          : local.data.imageIds,
+      };
+      const saved = await creation.save({ ...local, revision: latest.revision, data: mergedData });
+      cleanData.current = saved.data;
+      cleanName.current = saved.name;
+      updateBuffer(saved.id);
+      showDraft(saved);
+      setState("已保存");
+      markConflict(false);
+      refreshDrafts();
+      return saved;
+    }
+    throw new Error(lastFlushError.current || "同步工作稿失败，请检查内容后重试。");
+  }, [flush, markConflict, refreshDrafts, showDraft]);
 
   const dirty = draft != null && state !== "已保存";
   useEffect(() => {
@@ -655,18 +688,38 @@ export function useCreation() {
     return uploaded;
   };
   const check = () => action(async () => {
-    const value = await flush();
-    if (!value) return;
-    const next = await creation.checks(value.id);
-    if (next.revision !== value.revision) throw new Error("草稿已更新，请重新打开后再定稿");
+    const value = await syncForExplicitAction();
+    let next = await creation.checks(value.id);
+    if (next.revision !== value.revision) {
+      const latest = await creation.detail(value.id);
+      cleanData.current = latest.data;
+      cleanName.current = latest.name;
+      updateBuffer(latest.id);
+      showDraft(latest);
+      setState("已保存");
+      markConflict(false);
+      next = await creation.checks(latest.id);
+    }
     setReview(next);
   }, { silent: true });
   const finalize = (kind?: "image" | "video") => action(async () => {
-    const value = current.current;
-    if (!value || !review || value.revision !== review.revision || value.data !== cleanData.current) return;
-    const final = await creation.finalize(value, kind);
-    if (final.revision !== value.revision) {
-      const updated = await creation.detail(value.id);
+    let target = await syncForExplicitAction();
+    let final: { finalizationId: string; revision: number };
+    try {
+      final = await creation.finalize(target, kind);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      markConflict(true);
+      target = await syncForExplicitAction();
+      const freshChecks = await creation.checks(target.id);
+      if (freshChecks.errors.length) {
+        setReview(freshChecks);
+        throw new Error(freshChecks.errors[0]);
+      }
+      final = await creation.finalize(target, kind);
+    }
+    if (final.revision !== target.revision) {
+      const updated = await creation.detail(target.id);
       accept(updated);
     }
     setFinalId(final.finalizationId);
@@ -674,7 +727,7 @@ export function useCreation() {
   }, { silent: true });
 
   return {
-    draft, runs, list, cursor, listBusy, loadedListQuery, config, loading, busy, editLocked, state, dirty, error, conflict, conflictNumber, finalId, review,
+    draft, runs, list, cursor, listBusy, loadedListQuery, config, loading, busy, editLocked, state, dirty, error, clearError: () => setError(""), conflict, conflictNumber, finalId, review,
     openPrefilledBrief, setOpenPrefilledBrief, linkedLibrarySource, setLinkedLibrarySource,
     workspaceVersion: workspaceStatus?.id === draft?.id ? workspaceStatus?.version ?? 0 : 0,
     renameDraft: (name: string) => {
@@ -689,15 +742,23 @@ export function useCreation() {
     save: (name?: string) => {
       if (name) rename(name);
       return action(async () => {
-        const value = await flush();
-        if (!value) throw new Error("请先同步工作稿，再保存版本。");
-        try { showDraft(await creation.saveDraft(value)); }
-        catch (error) {
-          if (error instanceof ApiError && error.status === 409) markConflict(true);
-          throw error;
+        let value = await syncForExplicitAction();
+        let savedDraft: Draft;
+        try {
+          savedDraft = await creation.saveDraft(value);
+        } catch (error) {
+          if (!(error instanceof ApiError) || error.status !== 409) throw error;
+          markConflict(true);
+          value = await syncForExplicitAction();
+          savedDraft = await creation.saveDraft(value);
         }
-        cleanData.current = current.current!.data;
-        cleanName.current = current.current!.name;
+        showDraft(savedDraft);
+        cleanData.current = savedDraft.data;
+        cleanName.current = savedDraft.name;
+        updateBuffer(savedDraft.id);
+        setState("已保存");
+        markConflict(false);
+        refreshDrafts();
       }, { silent: true });
     },
     loadList: fetchList,

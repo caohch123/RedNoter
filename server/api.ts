@@ -40,11 +40,15 @@ const noteName = z.string().trim().min(1, "请填写笔记名").refine((name) =>
 const emptyWorkingData = JSON.stringify(emptyDraft);
 function draftView(draft: Draft) {
   const data = draftSchema.parse(draft.data);
-  const hasUnsavedChanges = draft.savedData
-    ? draft.name !== draft.savedName || JSON.stringify(data) !== JSON.stringify(draftSchema.parse(draft.savedData))
+  const savedParsed = draft.savedData ? draftSchema.parse(draft.savedData) : null;
+  const hasUnsavedChanges = savedParsed
+    ? draft.name !== draft.savedName || JSON.stringify(data) !== JSON.stringify(savedParsed)
     : Boolean(draft.name || JSON.stringify(data) !== emptyWorkingData);
+  const savedNote = savedParsed
+    ? { title: savedParsed.title, body: savedParsed.body, tags: savedParsed.tags }
+    : null;
   return { id: draft.id, revision: draft.revision, name: draft.name, data, updatedAt: draft.updatedAt,
-    savedAt: draft.savedAt, hasUnsavedChanges };
+    savedAt: draft.savedAt, savedNote, hasUnsavedChanges };
 }
 const candidateSources = z.object({ sources: z.array(webSourceSchema) });
 const runView = (run: Run, restoredRevision = 0) => ({
@@ -654,7 +658,6 @@ api.post(`${prefix}/runs/:id/resume`, async (req) => {
   const run = await db.run.findFirst({ where: { id: pathId(req), draft: { ownerId, deletedAt: null } },
     include: { draft: { select: { restoredRevision: true } } } });
   if (!run) throw missing();
-  if (run.baseRevision < run.draft.restoredRevision) throw invalid("这条任务来自已结束的工作稿");
   if (!run.providerTaskId || !mediaKind.safeParse(run.kind).success) throw invalid("没有可继续查询的百炼任务");
   if (run.status === "queued" || run.status === "running") return runView(run);
   const stage = z.object({ stage: z.string() }).safeParse(run.failureDetail);
@@ -662,7 +665,7 @@ api.post(`${prefix}/runs/:id/resume`, async (req) => {
   await requireGenerationReady();
   await db.$transaction(async (tx) => {
     const updated = await tx.run.updateMany({
-      where: { id: run.id, status: "failed", draft: { deletedAt: null, restoredRevision: { lte: run.baseRevision } } },
+      where: { id: run.id, status: "failed", draft: { deletedAt: null } },
       data: { status: "queued", error: null, resumeCount: { increment: 1 }, nextPollAt: null },
     });
     if (updated.count) await reserveCredits(tx, { ownerId, sourceType: "run", sourceId: run.id, kind: run.kind === "cover" || run.kind === "image" ? "image" : "video", allowReopen: true });
@@ -672,7 +675,6 @@ api.post(`${prefix}/runs/:id/resume`, async (req) => {
 api.post(`${prefix}/runs/:id/apply`, async (req) => {
   const run = await db.run.findFirst({ where: { id: pathId(req), draft: { ownerId: await owner(req), deletedAt: null } }, include: { draft: true } });
   if (!run) throw missing();
-  if (run.baseRevision < run.draft.restoredRevision) throw invalid("这条任务来自已结束的工作稿");
   const media = mediaKind.safeParse(run.kind);
   const piStage = !media.success && isPiCandidate(run);
   const revision = req.body ? revisionSchema.parse(req.body).revision : (piStage ? run.draft.revision : run.baseRevision);
@@ -683,7 +685,8 @@ api.post(`${prefix}/runs/:id/apply`, async (req) => {
   if (!media.success && !piStage && revision !== run.baseRevision &&
     !(run.undoneAt && run.appliedRevision !== null && revision === run.appliedRevision + 1)) throw conflict();
   if (run.draft.revision !== revision) throw conflict("应用期间工作稿又有更新。现稿和候选稿都已保留，请稍等同步后再点「应用到笔记」。");
-  if (!media.success && run.appliedRevision !== null && !run.undoneAt) {
+  const appliedInCurrentLineage = run.appliedRevision !== null && !run.undoneAt && run.appliedRevision >= run.draft.restoredRevision;
+  if (!media.success && appliedInCurrentLineage) {
     throw conflict("这份候选稿已经应用过。若还需要修改，请基于当前笔记生成新候选。");
   }
   if (run.status !== "succeeded") throw invalid("候选稿还未就绪");
@@ -728,7 +731,6 @@ api.post(`${prefix}/runs/:id/undo`, async (req) => {
   const run = await db.run.findFirst({ where: { id: pathId(req), draft: { ownerId: await owner(req), deletedAt: null } },
     include: { draft: { select: { restoredRevision: true } } } });
   if (!run) throw missing();
-  if (run.baseRevision < run.draft.restoredRevision) throw invalid("这条任务来自已结束的工作稿");
   if (run.appliedRevision === null || run.undoneAt || !run.undoData ||
     resultSchema.safeParse(run.result).data?.changed?.length === 0) throw conflict();
   const revision = run.appliedRevision;

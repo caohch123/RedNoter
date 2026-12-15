@@ -77,7 +77,7 @@ export type Settings = {
 export type Note = { title: string; body: string; tags: string[] };
 export type Data = Note & { settings: Settings; coverId: string | null; videoId: string | null; imageIds: string[]; publishKind: "image" | "video" | null; example: boolean };
 export type Draft = { id: string; revision: number; name: string | null; data: Data; updatedAt: string;
-  savedAt: string | null; hasUnsavedChanges: boolean };
+  savedAt: string | null; savedNote?: Note | null; hasUnsavedChanges: boolean };
 export type DraftRevision = Pick<Draft, "id" | "revision">;
 export type Kind = "analyze";
 export type MediaKind = "cover" | "image" | "textToVideo" | "imageToVideo";

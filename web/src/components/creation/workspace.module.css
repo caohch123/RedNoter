@@ -1994,27 +1994,16 @@
   color: var(--muted);
 }
 
-.diffTitleCompare {
-  display: grid;
-  gap: 6px;
-  padding: 12px 14px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--bg-rail);
-}
-
-.diffTitleOld {
+.diffTitleText {
   font-family: var(--font-serif);
   font-size: 15px;
-  color: var(--danger);
-  text-decoration: line-through;
+  font-weight: 700;
+  white-space: pre-wrap;
+  word-break: break-word;
 }
 
-.diffTitleNew {
-  font-family: var(--font-serif);
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--sage-ink);
+.diffLine[data-kind="context"] {
+  color: var(--ink);
 }
 
 .diffCodeBox {
@@ -2792,6 +2781,30 @@
   color: var(--ink) !important;
 }
 
+.dialogErrors,
+.dialogWarnings {
+  margin: 10px 0 0;
+  padding-inline-start: 18px;
+  display: grid;
+  gap: 4px;
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+.dialogErrors {
+  color: var(--danger);
+}
+
+.dialogWarnings {
+  color: var(--warn);
+}
+
+.dialogInlineError {
+  margin: 10px 0 0;
+  color: var(--danger) !important;
+  font-size: 12.5px;
+}
+
 .notice,
 .success,
 .loading {
@@ -2808,6 +2821,43 @@
   border: 1px solid var(--danger-border);
   background: var(--danger-soft);
   color: var(--danger);
+}
+
+.noticeActions {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.noticeRetryBtn {
+  padding: 3px 9px;
+  border-radius: 6px;
+  border: 1px solid currentColor;
+  background: transparent;
+  color: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.noticeCloseBtn {
+  display: inline-grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: inherit;
+  cursor: pointer;
+  opacity: 0.78;
+}
+
+.noticeCloseBtn:hover {
+  opacity: 1;
+  background: rgba(180, 35, 60, 0.1);
 }
 
 .success {

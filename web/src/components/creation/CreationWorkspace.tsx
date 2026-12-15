@@ -38,6 +38,7 @@ import {
   creation,
   type CreationConfig,
   type Data,
+  type Note,
   type Reference,
   type ReferenceMeta,
   type Run,
@@ -887,6 +888,7 @@ function Brief({
 
 function Editor({
   data,
+  savedNote,
   busy,
   state,
   named,
@@ -923,6 +925,7 @@ function Editor({
   reopenConflict,
 }: {
   data: Data;
+  savedNote?: Note | null;
   busy: boolean;
   state: string;
   named: boolean;
@@ -1058,6 +1061,7 @@ function Editor({
             selectedRunId={selectedDiffRunId}
             onSelectRun={onSelectDiffRun}
             currentNote={{ title: data.title, body: data.body, tags: data.tags }}
+            savedNote={savedNote}
             revision={revision}
             dirty={dirty}
             busy={busy}
@@ -1277,14 +1281,14 @@ function Editor({
             <RotateCcw size={14} aria-hidden="true" />
             重新生成
           </button>
-          <button type="button" className={styles.quiet} disabled={busy || Boolean(reopenConflict)} onClick={save}>
+          <button type="button" className={styles.quiet} disabled={busy} onClick={save}>
             <Bookmark size={14} aria-hidden="true" />
             保存版本
           </button>
           <button
             type="button"
             className={final ? styles.tonal : styles.primary}
-            disabled={busy || Boolean(missing) || Boolean(reopenConflict)}
+            disabled={busy || Boolean(missing)}
             aria-describedby={missing ? hintId : undefined}
             onClick={check}
           >
@@ -1772,13 +1776,18 @@ export function CreationWorkspace() {
     <main ref={workspace} className={`${styles.workspace} ${styles.creation}`} data-creation-theme>
       {work.error && !draftPrompt && !work.conflict && !work.review && (
         <div role="alert" className={styles.notice}>
-          <CircleHelp size={17} />
-          {work.error}
-          {!draft && (
-            <button type="button" onClick={() => void work.initialize()}>
-              重试
+          <CircleHelp size={17} aria-hidden="true" />
+          <span>{work.error}</span>
+          <div className={styles.noticeActions}>
+            {!draft && (
+              <button type="button" className={styles.noticeRetryBtn} onClick={() => void work.initialize()}>
+                重试
+              </button>
+            )}
+            <button type="button" className={styles.noticeCloseBtn} aria-label="关闭提示" onClick={work.clearError}>
+              <X size={14} aria-hidden="true" />
             </button>
-          )}
+          </div>
         </div>
       )}
       <ConflictDialog
@@ -1861,6 +1870,7 @@ export function CreationWorkspace() {
               <Editor
                 key={draft.id}
                 data={draft.data}
+                savedNote={draft.savedNote ?? null}
                 busy={busy}
                 state={work.state}
                 final={Boolean(work.finalId)}
@@ -2077,7 +2087,22 @@ export function CreationWorkspace() {
           {work.error && <p role="alert">{work.error}</p>}
         </DraftDialog>
       )}
-      <dialog className={styles.dialog} ref={review} onCancel={work.closeReview} aria-labelledby="final-title">
+      <dialog
+        className={styles.dialog}
+        ref={review}
+        aria-labelledby="final-title"
+        onCancel={(event) => {
+          event.preventDefault();
+          if (!busy) work.closeReview();
+        }}
+        onClick={(event) => {
+          if (busy || event.target !== event.currentTarget || (event.clientX === 0 && event.clientY === 0)) return;
+          const rect = event.currentTarget.getBoundingClientRect();
+          if (event.clientX < rect.left || event.clientX > rect.right || event.clientY < rect.top || event.clientY > rect.bottom) {
+            work.closeReview();
+          }
+        }}
+      >
         {work.review && (
           <>
             <div className={styles.dialogHeading}>
@@ -2089,6 +2114,7 @@ export function CreationWorkspace() {
             <p className={styles.finalTitle}>{draft?.data.title || "未命名笔记"}</p>
             <p>
               {count(draft?.data.body ?? "")} 字 · {draft?.data.tags.length ?? 0} 个标签 · {work.review.hasCover ? "已有封面" : "未添加封面"}
+              {work.review.imageCount > 0 ? ` · ${work.review.imageCount} 张配图` : ""}
               {work.review.hasVideo ? " · 视频笔记" : ""}
             </p>
             {mixed && (
@@ -2105,31 +2131,35 @@ export function CreationWorkspace() {
               </fieldset>
             )}
             {work.review.errors.length > 0 && (
-              <ul role="alert">
+              <ul className={styles.dialogErrors} role="alert">
                 {work.review.errors.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
             )}
             {work.review.warnings.length > 0 && (
-              <ul>
+              <ul className={styles.dialogWarnings}>
                 {work.review.warnings.map((item) => (
                   <li key={item}>{item}</li>
                 ))}
               </ul>
             )}
-            {work.error && <p role="alert">{work.error}</p>}
+            {work.error && <p className={styles.dialogInlineError} role="alert">{work.error}</p>}
             <footer className={styles.dialogActions}>
-              <button type="button" className={styles.quiet} disabled={work.busy} onClick={work.closeReview}>
+              <button type="button" className={styles.quiet} disabled={busy} onClick={work.closeReview}>
                 返回编辑
               </button>
               <button
                 type="button"
                 className={styles.primary}
-                disabled={work.busy || work.review.errors.length > 0 || (mixed && !publishKind)}
-                onClick={() => void work.finalize(publishKind ?? undefined)}
+                disabled={busy || work.review.errors.length > 0 || (mixed && !publishKind)}
+                onClick={() => {
+                  void work.finalize(publishKind ?? undefined).then((ok) => {
+                    if (ok) pushToast({ tone: "success", message: "已保存并标记为待发布", durationMs: 2600 });
+                  });
+                }}
               >
-                保存并标记待发布
+                {busy ? "提交中…" : "保存并标记待发布"}
               </button>
             </footer>
           </>
