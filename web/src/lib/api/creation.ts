@@ -75,9 +75,10 @@ export type Settings = {
   keepTags: boolean;
 };
 export type Note = { title: string; body: string; tags: string[] };
+export type PreviousNote = Note & { recordedAt?: string };
 export type Data = Note & { settings: Settings; coverId: string | null; videoId: string | null; imageIds: string[]; publishKind: "image" | "video" | null; example: boolean };
 export type Draft = { id: string; revision: number; name: string | null; data: Data; updatedAt: string;
-  savedAt: string | null; savedNote?: Note | null; hasUnsavedChanges: boolean };
+  savedAt: string | null; savedNote?: Note | null; previousNote?: PreviousNote | null; hasUnsavedChanges: boolean };
 export type DraftRevision = Pick<Draft, "id" | "revision">;
 export type Kind = "analyze";
 export type MediaKind = "cover" | "image" | "textToVideo" | "imageToVideo";
@@ -214,6 +215,7 @@ export const creation = {
   },
   save: ({ id, revision, data, name }: Draft) => request<Draft>(draft(id), { method: "PATCH", body: { revision, data, name } }),
   saveDraft: ({ id, revision }: Draft) => request<Draft>(`${draft(id)}/save`, { method: "POST", body: { revision } }),
+  revertText: ({ id, revision }: Pick<Draft, "id" | "revision">) => request<Draft>(`${draft(id)}/revert-text`, { method: "POST", body: { revision } }),
   restoreDraft: ({ id, revision }: Pick<Draft, "id" | "revision">) => request<Draft>(`${draft(id)}/restore`, { method: "POST", body: { revision } }),
   pinDraft: (id: string, pinned: boolean) => request<{ pinnedAt: string | null }>(`${draft(id)}/pin`, { method: "PATCH", body: { pinned } }),
   deleteDraft: (id: string, revision?: number) => request<void>(`${draft(id)}${revision === undefined ? "" : `?revision=${revision}`}`, { method: "DELETE" }),

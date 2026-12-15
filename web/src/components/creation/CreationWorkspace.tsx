@@ -39,6 +39,7 @@ import {
   type CreationConfig,
   type Data,
   type Note,
+  type PreviousNote,
   type Reference,
   type ReferenceMeta,
   type Run,
@@ -889,6 +890,8 @@ function Brief({
 function Editor({
   data,
   savedNote,
+  savedAt,
+  previousNote,
   busy,
   state,
   named,
@@ -896,13 +899,9 @@ function Editor({
   final,
   finalId,
   runs,
-  revision,
-  dirty,
   hasCandidate,
-  selectedDiffRunId,
-  onSelectDiffRun,
   onApplyRun,
-  onUndoRun,
+  onRevertText,
   viewMode,
   onViewModeChange,
   zenMode,
@@ -926,6 +925,8 @@ function Editor({
 }: {
   data: Data;
   savedNote?: Note | null;
+  savedAt?: string | null;
+  previousNote?: PreviousNote | null;
   busy: boolean;
   state: string;
   named: boolean;
@@ -933,13 +934,9 @@ function Editor({
   final: boolean;
   finalId?: string | null;
   runs: Run[];
-  revision: number;
-  dirty: boolean;
   hasCandidate: boolean;
-  selectedDiffRunId: string | null;
-  onSelectDiffRun: (runId: string) => void;
   onApplyRun: (run: Run) => Promise<boolean>;
-  onUndoRun: (run: Run) => void;
+  onRevertText: () => Promise<boolean>;
   viewMode: CanvasViewMode;
   onViewModeChange: (mode: CanvasViewMode) => void;
   zenMode: boolean;
@@ -1058,15 +1055,13 @@ function Editor({
         ) : viewMode === "diff" ? (
           <CanvasDiffView
             runs={runs}
-            selectedRunId={selectedDiffRunId}
-            onSelectRun={onSelectDiffRun}
             currentNote={{ title: data.title, body: data.body, tags: data.tags }}
             savedNote={savedNote}
-            revision={revision}
-            dirty={dirty}
+            savedAt={savedAt}
+            previousNote={previousNote}
             busy={busy}
             onApply={onApplyRun}
-            onUndo={onUndoRun}
+            onRevertText={onRevertText}
             onBackToEdit={() => onViewModeChange("edit")}
           />
         ) : (
@@ -1388,7 +1383,6 @@ export function CreationWorkspace() {
   const [preview, setPreview] = useState<{ draftId: string; selection: MediaSelection }>();
   const [publishKind, setPublishKind] = useState<"image" | "video" | null>(null);
   const [canvasOverride, setCanvasOverride] = useState<CanvasViewMode | null>(null);
-  const [selectedDiffRunId, setSelectedDiffRunId] = useState<string | null>(null);
   const [zenMode, setZenMode] = useState(false);
 
   const review = useRef<HTMLDialogElement>(null);
@@ -1567,7 +1561,6 @@ export function CreationWorkspace() {
       setDraftPrompt(null);
       setPreview(undefined);
       setCanvasOverride(null);
-      setSelectedDiffRunId(null);
       setStep(0);
       if ("id" in target) focusEntry("editor");
       else {
@@ -1733,8 +1726,8 @@ export function CreationWorkspace() {
       {draft && <button type="button" className={styles.borderlessToolbarBtn} disabled={busy || assistantBusy || work.conflict} onClick={() => setLibraryDraftId(draft.id)}>
         引用素材
       </button>}
-      {draft?.savedAt && (
-        <button type="button" className={styles.borderlessToolbarBtn} disabled={busy} title="恢复到上次手动保存的版本" onClick={() => setDraftPrompt({ kind: "restore" })}>
+      {(draft?.savedAt || draft?.previousNote) && (
+        <button type="button" className={styles.borderlessToolbarBtn} disabled={busy} title="恢复到上一版文字（保留配图与视频）" onClick={() => setDraftPrompt({ kind: "restore" })}>
           恢复版本
         </button>
       )}
@@ -1833,8 +1826,7 @@ export function CreationWorkspace() {
                 runs={work.runs}
                 onApply={(run) => work.apply(run)}
                 onUndo={(run) => void work.undo(run)}
-                onInspectCandidate={(runId) => {
-                  setSelectedDiffRunId(runId);
+                onInspectCandidate={() => {
                   setCanvasOverride("diff");
                 }}
                 onAdoptMedia={async (input) => {
@@ -1871,6 +1863,8 @@ export function CreationWorkspace() {
                 key={draft.id}
                 data={draft.data}
                 savedNote={draft.savedNote ?? null}
+                savedAt={draft.savedAt}
+                previousNote={draft.previousNote ?? null}
                 busy={busy}
                 state={work.state}
                 final={Boolean(work.finalId)}
@@ -1878,13 +1872,13 @@ export function CreationWorkspace() {
                 named={Boolean(draft.name)}
                 retrySave={() => void work.sync()}
                 runs={work.runs}
-                revision={draft.revision}
-                dirty={work.dirty}
                 hasCandidate={hasPendingCandidate}
-                selectedDiffRunId={selectedDiffRunId}
-                onSelectDiffRun={setSelectedDiffRunId}
                 onApplyRun={(run) => work.apply(run)}
-                onUndoRun={(run) => void work.undo(run)}
+                onRevertText={async () => {
+                  const ok = await work.revertText();
+                  if (ok) pushToast({ tone: "success", message: "已恢复到上一版文字", durationMs: 2200 });
+                  return ok;
+                }}
                 viewMode={canvasView}
                 onViewModeChange={(mode) => setCanvasOverride(mode)}
                 zenMode={zenMode}
@@ -2037,7 +2031,7 @@ export function CreationWorkspace() {
           )}
           {draftPrompt.kind === "restore" && (
             <>
-              <p>笔记名和内容将恢复到上次手动保存的版本。之后的修改会丢失，包括已自动保存的修改。</p>
+              <p>仅恢复标题、正文与标签到上一版，已添加的封面、配图与视频会保留（仅限回退一次）。</p>
               <div className={styles.dialogActions}>
                 <button type="button" disabled={busy} onClick={() => setDraftPrompt(null)}>
                   返回编辑

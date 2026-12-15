@@ -544,13 +544,32 @@ export function useCreation() {
   const restoreSnapshot = () => action(async () => {
     if (saving.current) await saving.current;
     const value = current.current;
-    if (!value?.savedAt) throw new Error("这篇笔记还没有手动保存版本。");
+    if (!value?.savedAt && !value?.previousNote) throw new Error("这篇笔记还没有可恢复的上一版内容。");
     const latest = await creation.detail(value.id);
     if (latest.revision !== value.revision) throw new Error("工作稿已变化，请先重新打开笔记。");
     await creation.restoreDraft(latest);
     await choose(value.id);
     refreshDrafts();
   });
+  const revertText = () => action(async () => {
+    let target = await syncForExplicitAction();
+    let reverted: Draft;
+    try {
+      reverted = await creation.revertText(target);
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.status !== 409) throw error;
+      markConflict(true);
+      target = await syncForExplicitAction();
+      reverted = await creation.revertText(target);
+    }
+    showDraft(reverted);
+    cleanData.current = reverted.data;
+    cleanName.current = reverted.name;
+    updateBuffer(reverted.id);
+    setState("已保存");
+    markConflict(false);
+    refreshDrafts();
+  }, { silent: true });
 
   const resolve = (keepMine: boolean) => action(async () => {
     const original = current.current;
@@ -736,7 +755,7 @@ export function useCreation() {
         if (!await flush()) throw new Error("笔记名尚未保存，请处理草稿冲突或重试。");
       });
     },
-    initialize, open, importLibrarySource, restoreSnapshot, edit, resolve, submit: submitAnalyze, resumeMedia, adoptMedia, apply, undo, upload, uploadImages, check, finalize, refreshRuns,
+    initialize, open, importLibrarySource, restoreSnapshot, revertText, edit, resolve, submit: submitAnalyze, resumeMedia, adoptMedia, apply, undo, upload, uploadImages, check, finalize, refreshRuns,
     /** 同步工作稿，保留用户手动保存的版本。 */
     sync: () => flush(),
     save: (name?: string) => {

@@ -1,18 +1,15 @@
 "use client";
 
+"use client";
+
 import { useMemo, useState } from "react";
 import { Check, GitCompareArrows, RotateCcw, Sparkles } from "lucide-react";
-import type { Note, Run } from "@/lib/api/creation";
+import type { Note, PreviousNote, Run } from "@/lib/api/creation";
 import { diffLines, diffTags } from "./pi/note-diff";
 import styles from "./workspace.module.css";
 
-const MANUAL_DIFF_ID = "__manual__";
-
-function candidateTitle(run: Run): string {
-  const patch = run.result?.patch;
-  if (patch?.title) return patch.title;
-  if (run.prompt) return run.prompt.slice(0, 28);
-  return "改稿候选";
+function noteEqual(a: Note, b: Note): boolean {
+  return a.title === b.title && a.body === b.body && JSON.stringify(a.tags) === JSON.stringify(b.tags);
 }
 
 function TitleDiffSection({ oldTitle, newTitle }: { oldTitle: string; newTitle: string }) {
@@ -54,117 +51,104 @@ function TitleDiffSection({ oldTitle, newTitle }: { oldTitle: string; newTitle: 
 
 export function CanvasDiffView({
   runs,
-  selectedRunId,
-  onSelectRun,
   currentNote,
   savedNote,
-  revision,
-  dirty,
+  savedAt,
+  previousNote,
   busy,
   onApply,
-  onUndo,
+  onRevertText,
   onBackToEdit,
 }: {
   runs: Run[];
-  selectedRunId: string | null;
-  onSelectRun: (runId: string) => void;
   currentNote: Note;
   savedNote?: Note | null;
-  revision: number;
-  dirty: boolean;
+  savedAt?: string | null;
+  previousNote?: PreviousNote | null;
   busy: boolean;
   onApply: (run: Run) => Promise<boolean> | void;
-  onUndo: (run: Run) => void;
+  onRevertText: () => Promise<boolean> | void;
   onBackToEdit: () => void;
 }) {
   const [applying, setApplying] = useState(false);
+  const [reverting, setReverting] = useState(false);
 
-  const candidates = useMemo(
-    () =>
-      runs
-        .filter((run) => {
-          const p = run.result?.patch;
-          return Boolean(p && (p.title !== undefined || p.body !== undefined || p.tags !== undefined));
-        })
-        .slice()
-        .reverse(),
-    [runs],
-  );
+  const pendingRun = useMemo(() => {
+    for (let i = runs.length - 1; i >= 0; i -= 1) {
+      const run = runs[i];
+      const p = run?.result?.patch;
+      if (
+        run
+        && p
+        && (p.title !== undefined || p.body !== undefined || p.tags !== undefined)
+        && run.appliedRevision === null
+        && !run.undone
+        && run.status === "succeeded"
+      ) {
+        return run;
+      }
+    }
+    return null;
+  }, [runs]);
 
-  const hasManualDiff = Boolean(
-    savedNote && (
-      savedNote.title !== currentNote.title
-      || savedNote.body !== currentNote.body
-      || JSON.stringify(savedNote.tags) !== JSON.stringify(currentNote.tags)
-    ),
-  );
-
-  const activeMode =
-    selectedRunId === MANUAL_DIFF_ID
-      ? (hasManualDiff ? "manual" : "run")
-      : selectedRunId
-        ? "run"
-        : candidates.some((item) => item.appliedRevision === null && !item.undone && item.status === "succeeded")
-          ? "run"
-          : hasManualDiff
-            ? "manual"
-            : "run";
-
-  const activeRun =
-    candidates.find((item) => item.id === selectedRunId)
-    ?? candidates.find((item) => item.appliedRevision === null && !item.undone && item.status === "succeeded")
-    ?? candidates[0]
-    ?? null;
-
-  if (activeMode === "manual" && savedNote) {
-    const manualTitleChanged = savedNote.title !== currentNote.title;
-    const manualBodyLines = savedNote.body !== currentNote.body ? diffLines(savedNote.body, currentNote.body) : null;
-    const manualTagDiff = JSON.stringify(savedNote.tags) !== JSON.stringify(currentNote.tags)
-      ? diffTags(savedNote.tags, currentNote.tags)
+  if (pendingRun && pendingRun.result?.patch) {
+    const patch = pendingRun.result.patch;
+    const nextTitle = patch.title !== undefined ? patch.title : currentNote.title;
+    const nextBody = patch.body !== undefined ? patch.body : currentNote.body;
+    const nextTags = patch.tags !== undefined ? patch.tags : currentNote.tags;
+    const titleChanged = patch.title !== undefined && nextTitle !== currentNote.title;
+    const bodyLines = patch.body !== undefined && nextBody !== currentNote.body
+      ? diffLines(currentNote.body, nextBody)
+      : null;
+    const tagDiff = patch.tags !== undefined && JSON.stringify(currentNote.tags) !== JSON.stringify(nextTags)
+      ? diffTags(currentNote.tags, nextTags)
       : null;
 
     return (
       <div className={styles.diffSheet}>
         <div className={styles.diffToolbar}>
           <div className={styles.diffMeta}>
-            <span className={styles.diffBadge} data-applied="false">
+            <span className={styles.diffBadge}>
               <Sparkles size={12} aria-hidden="true" />
-              手动改动
+              待审阅候选
             </span>
-            {candidates.length > 0 && (
-              <select
-                aria-label="选择对比来源"
-                className={styles.diffSelect}
-                value={MANUAL_DIFF_ID}
-                onChange={(event) => onSelectRun(event.target.value)}
-              >
-                <option value={MANUAL_DIFF_ID}>当前手改（对比上次保存）</option>
-                {candidates.map((item, idx) => (
-                  <option key={item.id} value={item.id}>
-                    {idx === 0 ? "最新 · " : ""}
-                    {candidateTitle(item)}
-                  </option>
-                ))}
-              </select>
-            )}
           </div>
           <div className={styles.diffActions}>
             <button type="button" className={styles.quiet} onClick={onBackToEdit}>
               返回稿纸
             </button>
+            <button
+              type="button"
+              className={styles.primary}
+              disabled={busy || applying}
+              onClick={() => {
+                if (applying) return;
+                setApplying(true);
+                void Promise.resolve(onApply(pendingRun))
+                  .then((ok) => {
+                    if (ok) onBackToEdit();
+                  })
+                  .finally(() => setApplying(false));
+              }}
+            >
+              <Check size={14} aria-hidden="true" />
+              {applying ? "采纳中…" : "采纳到稿纸"}
+            </button>
           </div>
         </div>
 
-        {manualTitleChanged && <TitleDiffSection oldTitle={savedNote.title} newTitle={currentNote.title} />}
+        {(titleChanged || patch.title !== undefined) && (
+          <TitleDiffSection oldTitle={currentNote.title} newTitle={nextTitle} />
+        )}
 
-        {manualBodyLines && (
+        {bodyLines && (
           <section className={styles.diffBlock}>
             <header className={styles.diffBlockLabel}>
               正文对比
-              <small>{Array.from(currentNote.body).length} 字</small>
+              <small>{Array.from(nextBody).length} 字</small>
             </header>
             <div className={styles.diffCodeBox}>
-              {manualBodyLines.map((line, index) => (
+              {bodyLines.map((line, index) => (
                 <div key={index} className={styles.diffLine} data-kind={line.kind}>
                   <span className={styles.diffSign} aria-hidden="true">
                     {line.kind === "add" ? "+" : line.kind === "remove" ? "−" : " "}
@@ -176,11 +160,11 @@ export function CanvasDiffView({
           </section>
         )}
 
-        {manualTagDiff && (
+        {tagDiff && (
           <section className={styles.diffBlock}>
             <header className={styles.diffBlockLabel}>话题标签</header>
             <div className={styles.diffTagCloud}>
-              {manualTagDiff.map((item, idx) => (
+              {tagDiff.map((item, idx) => (
                 <span key={`${item.tag}-${idx}`} className={styles.diffTagPill} data-kind={item.kind}>
                   {item.kind === "add" ? "+ " : item.kind === "remove" ? "− " : ""}#{item.tag}
                 </span>
@@ -192,12 +176,24 @@ export function CanvasDiffView({
     );
   }
 
-  if (!activeRun || !activeRun.result?.patch) {
+  const unsavedTextDiff = Boolean(savedNote && !noteEqual(savedNote, currentNote));
+  const prevIsNewerThanSave = Boolean(
+    previousNote?.recordedAt && (!savedAt || new Date(previousNote.recordedAt).getTime() > new Date(savedAt).getTime()),
+  );
+  const baseline: Note | null = unsavedTextDiff && !prevIsNewerThanSave
+    ? (savedNote ?? null)
+    : previousNote && !noteEqual(previousNote, currentNote)
+      ? previousNote
+      : unsavedTextDiff
+        ? (savedNote ?? null)
+        : null;
+
+  if (!baseline) {
     return (
       <div className={styles.diffEmpty}>
         <GitCompareArrows size={24} aria-hidden="true" />
-        <h3>暂无待审阅的改动</h3>
-        <p>在左侧让写作助手修改标题、正文或标签，或保存一版后继续手改，这里会自动展示逐行对比。</p>
+        <h3>当前文字与上一版一致</h3>
+        <p>编辑标题、正文或标签，或采纳助手改稿后，这里会实时同步对比最新版与上一版。</p>
         <button type="button" className={styles.quiet} onClick={onBackToEdit}>
           返回稿纸编辑
         </button>
@@ -205,94 +201,49 @@ export function CanvasDiffView({
     );
   }
 
-  const patch = activeRun.result.patch;
-  const before = activeRun.result.before ?? {
-    title: currentNote.title,
-    body: currentNote.body,
-    tags: currentNote.tags,
-  };
-  const applied = activeRun.appliedRevision !== null && !activeRun.undone;
-  const canUndo =
-    applied
-    && !activeRun.archived
-    && !dirty
-    && revision === activeRun.appliedRevision
-    && activeRun.result.changed?.length !== 0;
-
-  const baseBody = before.body ?? currentNote.body;
-  const bodyLines = patch.body !== undefined ? diffLines(baseBody, patch.body) : null;
-  const tagDiff =
-    patch.tags !== undefined
-      ? diffTags(before.tags ?? currentNote.tags, patch.tags)
-      : null;
+  const badgeLabel = unsavedTextDiff && !prevIsNewerThanSave ? "未保存变更" : "对比上一版";
+  const titleChanged = baseline.title !== currentNote.title;
+  const bodyLines = baseline.body !== currentNote.body ? diffLines(baseline.body, currentNote.body) : null;
+  const tagDiff = JSON.stringify(baseline.tags) !== JSON.stringify(currentNote.tags)
+    ? diffTags(baseline.tags, currentNote.tags)
+    : null;
 
   return (
     <div className={styles.diffSheet}>
       <div className={styles.diffToolbar}>
         <div className={styles.diffMeta}>
-          <span className={styles.diffBadge} data-applied={applied ? "true" : undefined}>
+          <span className={styles.diffBadge} data-applied={badgeLabel === "对比上一版" ? "true" : undefined}>
             <Sparkles size={12} aria-hidden="true" />
-            {applied ? "已采纳版本" : activeRun.undone ? "已撤销" : "待审阅候选"}
+            {badgeLabel}
           </span>
-          {(candidates.length > 1 || hasManualDiff) && (
-            <select
-              aria-label="选择候选版本"
-              className={styles.diffSelect}
-              value={activeRun.id}
-              onChange={(event) => onSelectRun(event.target.value)}
-            >
-              {hasManualDiff && <option value={MANUAL_DIFF_ID}>当前手改（对比上次保存）</option>}
-              {candidates.map((item, idx) => (
-                <option key={item.id} value={item.id}>
-                  {idx === 0 ? "最新 · " : ""}
-                  {candidateTitle(item)}
-                </option>
-              ))}
-            </select>
-          )}
         </div>
         <div className={styles.diffActions}>
           <button type="button" className={styles.quiet} onClick={onBackToEdit}>
             返回稿纸
           </button>
-          {applied ? (
-            canUndo && (
-              <button type="button" className={styles.quiet} disabled={busy} onClick={() => onUndo(activeRun)}>
-                <RotateCcw size={13} aria-hidden="true" />
-                撤销这次改动
-              </button>
-            )
-          ) : (
-            <button
-              type="button"
-              className={styles.primary}
-              disabled={busy || applying || activeRun.status !== "succeeded"}
-              onClick={() => {
-                if (applying) return;
-                setApplying(true);
-                void Promise.resolve(onApply(activeRun))
-                  .then((ok) => {
-                    if (ok) onBackToEdit();
-                  })
-                  .finally(() => setApplying(false));
-              }}
-            >
-              <Check size={14} aria-hidden="true" />
-              {applying ? "采纳中…" : "采纳到稿纸"}
-            </button>
-          )}
+          <button
+            type="button"
+            className={styles.quiet}
+            disabled={busy || reverting}
+            onClick={() => {
+              if (reverting) return;
+              setReverting(true);
+              void Promise.resolve(onRevertText()).finally(() => setReverting(false));
+            }}
+          >
+            <RotateCcw size={13} aria-hidden="true" />
+            {reverting ? "恢复中…" : "恢复上一版"}
+          </button>
         </div>
       </div>
 
-      {patch.title !== undefined && (
-        <TitleDiffSection oldTitle={before.title ?? ""} newTitle={patch.title} />
-      )}
+      {titleChanged && <TitleDiffSection oldTitle={baseline.title} newTitle={currentNote.title} />}
 
       {bodyLines && (
         <section className={styles.diffBlock}>
           <header className={styles.diffBlockLabel}>
             正文对比
-            <small>{Array.from(patch.body ?? "").length} 字</small>
+            <small>{Array.from(currentNote.body).length} 字</small>
           </header>
           <div className={styles.diffCodeBox}>
             {bodyLines.map((line, index) => (

@@ -38,17 +38,35 @@ const revisionSchema = z.object({ revision: z.number().int().nonnegative() });
 const pathId = (req: FastifyRequest) => idSchema.parse(req.params).id;
 const noteName = z.string().trim().min(1, "请填写笔记名").refine((name) => Array.from(name).length <= 40, "笔记名最多 40 字");
 const emptyWorkingData = JSON.stringify(emptyDraft);
+const previousNoteSchema = z.object({
+  title: z.string(),
+  body: z.string(),
+  tags: z.array(z.string()),
+  recordedAt: z.string().optional(),
+});
+type DraftNoteSnapshot = { title: string; body: string; tags: string[] };
+const noteOf = (data: DraftNoteSnapshot): DraftNoteSnapshot => ({
+  title: data.title,
+  body: data.body,
+  tags: data.tags,
+});
+const noteEqual = (a: DraftNoteSnapshot, b: DraftNoteSnapshot) =>
+  a.title === b.title && a.body === b.body && JSON.stringify(a.tags) === JSON.stringify(b.tags);
+const parsePreviousNote = (raw: unknown) => {
+  const parsed = previousNoteSchema.safeParse(raw);
+  return parsed.success ? parsed.data : null;
+};
+
 function draftView(draft: Draft) {
   const data = draftSchema.parse(draft.data);
   const savedParsed = draft.savedData ? draftSchema.parse(draft.savedData) : null;
   const hasUnsavedChanges = savedParsed
     ? draft.name !== draft.savedName || JSON.stringify(data) !== JSON.stringify(savedParsed)
     : Boolean(draft.name || JSON.stringify(data) !== emptyWorkingData);
-  const savedNote = savedParsed
-    ? { title: savedParsed.title, body: savedParsed.body, tags: savedParsed.tags }
-    : null;
+  const savedNote = savedParsed ? noteOf(savedParsed) : null;
+  const previousNote = parsePreviousNote((draft as { previousNote?: unknown }).previousNote);
   return { id: draft.id, revision: draft.revision, name: draft.name, data, updatedAt: draft.updatedAt,
-    savedAt: draft.savedAt, savedNote, hasUnsavedChanges };
+    savedAt: draft.savedAt, savedNote, previousNote, hasUnsavedChanges };
 }
 const candidateSources = z.object({ sources: z.array(webSourceSchema) });
 const runView = (run: Run, restoredRevision = 0) => ({
@@ -455,16 +473,42 @@ api.patch(`${prefix}/drafts/:id`, async (req) => {
 });
 
 api.post(`${prefix}/drafts/:id/save`, async (req) => {
-  const draft = await ownedDraft(req);
+  const owned = await ownedDraft(req);
   const { revision } = revisionSchema.parse(req.body);
-  if (revision !== draft.revision) throw conflict();
-  if (!draft.name) throw invalid("请先填写笔记名");
-  const name = noteName.parse(draft.name);
-  const data = draftSchema.parse(draft.data);
-  const [saved] = await db.draft.updateManyAndReturn({ where: { id: draft.id, revision, deletedAt: null },
-    data: { savedName: name, savedTitle: data.title, savedData: data, savedAt: new Date(), updatedAt: draft.updatedAt } });
-  if (!saved) throw conflict();
-  return draftView(saved);
+  return db.$transaction(async (tx) => {
+    await lockWorkingDraft(tx, owned);
+    const fresh = await tx.draft.findUnique({ where: { id: owned.id, deletedAt: null } });
+    if (!fresh) throw missing();
+    if (revision !== fresh.revision) throw conflict();
+    if (!fresh.name) throw invalid("请先填写笔记名");
+    const name = noteName.parse(fresh.name);
+    const data = draftSchema.parse(fresh.data);
+    const currentNote = noteOf(data);
+    const savedParsed = fresh.savedData ? draftSchema.parse(fresh.savedData) : null;
+    const existingPrev = parsePreviousNote(fresh.previousNote);
+    const nextPreviousNote = savedParsed && !noteEqual(noteOf(savedParsed), currentNote)
+      ? { ...noteOf(savedParsed), recordedAt: new Date().toISOString() }
+      : existingPrev && !noteEqual(existingPrev, currentNote)
+        ? existingPrev
+        : null;
+    const [saved] = await tx.draft.updateManyAndReturn({
+      where: { id: fresh.id, revision, deletedAt: null },
+      data: {
+        savedName: name,
+        savedTitle: data.title,
+        savedData: data,
+        savedAt: new Date(),
+        previousNote: nextPreviousNote ?? Prisma.DbNull,
+        updatedAt: fresh.updatedAt,
+      },
+    });
+    if (!saved) throw conflict();
+    await tx.run.updateMany({
+      where: { draftId: fresh.id, kind: { in: ["generate", "revise"] } },
+      data: { undoData: Prisma.DbNull },
+    });
+    return draftView(saved);
+  });
 });
 
 const inProgress = { in: ["queued", "running", "submitting"] };
@@ -474,22 +518,139 @@ async function endPending(tx: Prisma.TransactionClient, draftId: string) {
     data: { status: "failed", error: "工作稿已切换，此任务已结束。" } });
 }
 
+api.post(`${prefix}/drafts/:id/revert-text`, async (req) => {
+  const owned = await ownedDraft(req);
+  const { revision } = revisionSchema.parse(req.body);
+  return db.$transaction(async (tx) => {
+    await lockWorkingDraft(tx, owned);
+    const fresh = await tx.draft.findUnique({ where: { id: owned.id, deletedAt: null } });
+    if (!fresh) throw missing();
+    if (revision !== fresh.revision) throw conflict();
+    const current = draftSchema.parse(fresh.data);
+    const currentNote = noteOf(current);
+    const savedParsed = fresh.savedData ? draftSchema.parse(fresh.savedData) : null;
+    const prevNote = parsePreviousNote(fresh.previousNote);
+    const unsavedTextDiff = Boolean(savedParsed && !noteEqual(noteOf(savedParsed), currentNote));
+    const prevIsNewerThanSave = Boolean(
+      prevNote?.recordedAt && (!fresh.savedAt || new Date(prevNote.recordedAt).getTime() > fresh.savedAt.getTime()),
+    );
+
+    let targetNote: DraftNoteSnapshot | null = null;
+    let updateSavedSnapshot = false;
+    if (unsavedTextDiff && !prevIsNewerThanSave && savedParsed) {
+      targetNote = noteOf(savedParsed);
+    } else if (prevNote && !noteEqual(prevNote, currentNote)) {
+      targetNote = noteOf(prevNote);
+      updateSavedSnapshot = Boolean(savedParsed);
+    } else if (unsavedTextDiff && savedParsed) {
+      targetNote = noteOf(savedParsed);
+    }
+
+    if (!targetNote) throw invalid("当前没有可恢复的上一版文字");
+
+    const nextData = draftSchema.parse({
+      ...current,
+      title: targetNote.title,
+      body: targetNote.body,
+      tags: targetNote.tags,
+    });
+    const nextSavedData = updateSavedSnapshot && savedParsed
+      ? draftSchema.parse({
+        ...savedParsed,
+        title: targetNote.title,
+        body: targetNote.body,
+        tags: targetNote.tags,
+      })
+      : undefined;
+
+    const [updated] = await tx.draft.updateManyAndReturn({
+      where: { id: fresh.id, revision, deletedAt: null },
+      data: {
+        data: nextData,
+        ...(nextSavedData ? { savedData: nextSavedData, savedTitle: targetNote.title } : {}),
+        previousNote: Prisma.DbNull,
+        revision: { increment: 1 },
+      },
+    });
+    if (!updated) throw conflict();
+    await tx.run.updateMany({
+      where: { draftId: fresh.id, kind: { in: ["generate", "revise"] } },
+      data: { undoData: Prisma.DbNull },
+    });
+    return draftView(updated);
+  });
+});
+
 api.post(`${prefix}/drafts/:id/restore`, async (req) => {
   const owned = await ownedDraft(req);
   const { revision } = revisionSchema.parse(req.body);
   return db.$transaction(async (tx) => {
     await tx.$queryRaw`SELECT "id" FROM "Draft" WHERE "id" = ${owned.id}::uuid FOR UPDATE`;
     const draft = await tx.draft.findUnique({ where: { id: owned.id, deletedAt: null } });
-    if (!draft?.savedData || !draft.savedName || !draft.savedAt) throw missing();
+    if (!draft) throw missing();
     if (revision !== draft.revision) throw conflict();
+    const current = draftSchema.parse(draft.data);
+    const currentNote = noteOf(current);
+    const savedParsed = draft.savedData ? draftSchema.parse(draft.savedData) : null;
+    const prevNote = parsePreviousNote(draft.previousNote);
     const pending = draftView(draft).hasUnsavedChanges ||
       await tx.run.findFirst({ where: { draftId: draft.id, baseRevision: { gte: draft.restoredRevision }, status: inProgress }, select: { id: true } });
-    if (!pending) return draftView(draft);
-    const [restored] = await tx.draft.updateManyAndReturn({ where: { id: draft.id, revision, savedAt: draft.savedAt, deletedAt: null },
-      data: { name: draft.savedName, data: draftSchema.parse(draft.savedData), revision: { increment: 1 }, restoredRevision: revision + 1 } });
-    if (!restored) throw conflict();
-    await endPending(tx, draft.id);
-    return draftView(restored);
+
+    if (pending && savedParsed && draft.savedName && draft.savedAt) {
+      const nextData = draftSchema.parse({
+        ...current,
+        title: savedParsed.title,
+        body: savedParsed.body,
+        tags: savedParsed.tags,
+      });
+      const [restored] = await tx.draft.updateManyAndReturn({
+        where: { id: draft.id, revision, savedAt: draft.savedAt, deletedAt: null },
+        data: {
+          name: draft.savedName,
+          data: nextData,
+          previousNote: Prisma.DbNull,
+          revision: { increment: 1 },
+          restoredRevision: revision + 1,
+        },
+      });
+      if (!restored) throw conflict();
+      await tx.run.updateMany({
+        where: { draftId: draft.id, kind: { in: ["generate", "revise"] } },
+        data: { undoData: Prisma.DbNull },
+      });
+      await endPending(tx, draft.id);
+      return draftView(restored);
+    }
+
+    if (prevNote && !noteEqual(prevNote, currentNote)) {
+      const nextData = draftSchema.parse({
+        ...current,
+        title: prevNote.title,
+        body: prevNote.body,
+        tags: prevNote.tags,
+      });
+      const nextSavedData = savedParsed
+        ? draftSchema.parse({ ...savedParsed, title: prevNote.title, body: prevNote.body, tags: prevNote.tags })
+        : undefined;
+      const [restored] = await tx.draft.updateManyAndReturn({
+        where: { id: draft.id, revision, deletedAt: null },
+        data: {
+          data: nextData,
+          ...(nextSavedData ? { savedData: nextSavedData, savedTitle: prevNote.title } : {}),
+          previousNote: Prisma.DbNull,
+          revision: { increment: 1 },
+        },
+      });
+      if (!restored) throw conflict();
+      await tx.run.updateMany({
+        where: { draftId: draft.id, kind: { in: ["generate", "revise"] } },
+        data: { undoData: Prisma.DbNull },
+      });
+      return draftView(restored);
+    }
+
+    if (!savedParsed && !prevNote) throw missing();
+    return draftView(draft);
   });
 });
 
@@ -717,8 +878,24 @@ api.post(`${prefix}/runs/:id/apply`, async (req) => {
         result: { ...parsedResult!, changed, appliedBefore: undefined, appliedPatch: undefined } } });
       return { ...draftView(draft), changed };
     }
-    const rows = await tx.draft.updateManyAndReturn({ where: { id: run.draftId, revision, deletedAt: null }, data: { data, revision: { increment: 1 } } });
+    const nextPreviousNote = !media.success && changed && changed.length > 0
+      ? { ...noteOf(current), recordedAt: new Date().toISOString() }
+      : undefined;
+    const rows = await tx.draft.updateManyAndReturn({
+      where: { id: run.draftId, revision, deletedAt: null },
+      data: {
+        data,
+        ...(nextPreviousNote ? { previousNote: nextPreviousNote } : {}),
+        revision: { increment: 1 },
+      },
+    });
     if (!rows[0]) throw conflict();
+    if (!media.success && changed && changed.length > 0) {
+      await tx.run.updateMany({
+        where: { draftId: run.draftId, id: { not: run.id }, kind: { in: ["generate", "revise"] } },
+        data: { undoData: Prisma.DbNull },
+      });
+    }
     await tx.run.update({ where: { id: run.id }, data: { appliedRevision: rows[0].revision, undoData: current, undoneAt: null,
       ...(changed ? { result: { ...parsedResult!, changed, ...(piStage ? {
         appliedBefore: Object.fromEntries(changed.map((field) => [field, current[field]])),
@@ -729,17 +906,26 @@ api.post(`${prefix}/runs/:id/apply`, async (req) => {
 });
 api.post(`${prefix}/runs/:id/undo`, async (req) => {
   const run = await db.run.findFirst({ where: { id: pathId(req), draft: { ownerId: await owner(req), deletedAt: null } },
-    include: { draft: { select: { restoredRevision: true } } } });
+    include: { draft: { select: { restoredRevision: true, data: true } } } });
   if (!run) throw missing();
   if (run.appliedRevision === null || run.undoneAt || !run.undoData ||
     resultSchema.safeParse(run.result).data?.changed?.length === 0) throw conflict();
   const revision = run.appliedRevision;
+  const current = draftSchema.parse(run.draft.data);
+  const undoParsed = draftSchema.parse(run.undoData);
+  const textOnlyData = draftSchema.parse({
+    ...current,
+    title: undoParsed.title,
+    body: undoParsed.body,
+    tags: undoParsed.tags,
+  });
   return db.$transaction(async (tx) => {
     const rows = await tx.draft.updateManyAndReturn({
-      where: { id: run.draftId, revision, deletedAt: null }, data: { data: draftSchema.parse(run.undoData), revision: { increment: 1 } },
+      where: { id: run.draftId, revision, deletedAt: null },
+      data: { data: textOnlyData, previousNote: Prisma.DbNull, revision: { increment: 1 } },
     });
     if (!rows[0]) throw conflict();
-    await tx.run.update({ where: { id: run.id }, data: { undoneAt: new Date() } });
+    await tx.run.update({ where: { id: run.id }, data: { undoneAt: new Date(), undoData: Prisma.DbNull } });
     return draftView(rows[0]);
   });
 });

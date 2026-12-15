@@ -17,6 +17,7 @@ model Draft {
   savedName String?
   savedTitle String?
   savedAt   DateTime?
+  previousNote Json?
   pinnedAt  DateTime?
   deletedAt DateTime?
   restoredRevision Int @default(0)
