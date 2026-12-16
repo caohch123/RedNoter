@@ -26,14 +26,21 @@
 
 ### 快速开始
 
-> **已有环境升级**　拉取更新后，在仓库根目录运行 `npm run db:migrate`，再启动应用。本次迁移会补齐扫码发布配置表和交接会话表，保留已有数据。
+#### 1. 一键启动（推荐）
 
-#### 1. 环境准备
+安装 Node.js 22.19 或更高版本和 Docker Desktop。在 Windows 中双击项目根目录的 [start.cmd](start.cmd)，或在根目录运行以下命令。
 
-- **Node.js** 22.19 及以上版本
-- **Docker Desktop**（用于启动本地数据库与任务队列服务）
+```powershell
+npm start
+```
 
-#### 2. 安装与启动
+首次运行会从示例创建缺少的本地配置，生成随机密钥和官网内容后台密码，启动 PostgreSQL、Redis，安装四个项目的依赖，生成 Prisma 客户端并应用数据库迁移。随后启动官网与工作区、两个后台、API、Worker 和 Pi，检查就绪状态并打印访问地址。
+
+- 官网内容后台的账号和密码保存在 `admin/.env.local` 的 `ADMIN_USERNAME` 和 `ADMIN_PASSWORD`。运营后台管理员的设置方式见下方。
+- 再次运行会沿用已有配置，跳过已安装且匹配的依赖。所有服务都在运行时只检查状态。拉取更新后，请先在原窗口按 `Ctrl+C` 停止应用，再运行 `npm start`。
+- 脚本仅面向本地开发。若部分端口已占用，会提示冲突并退出。按 `Ctrl+C` 停止应用后，数据库和 Redis 仍在运行，可用 `docker compose stop` 停止。
+
+#### 2. 手动安装与启动（可选）
 
 ```powershell
 # 复制示例配置文件
@@ -141,14 +148,21 @@ StarPick (摘星) is an all-in-one workspace for Xiaohongshu content creators. I
 
 ### Quick Start
 
-> **Upgrading an existing installation** — After pulling updates, run `npm run db:migrate` from the repository root before starting the app. This migration adds missing mobile publishing configuration and handoff tables while preserving existing data.
+#### 1. One-command startup (recommended)
 
-#### 1. Prerequisites
+Install Node.js 22.19 or later and Docker Desktop. On Windows, double-click [start.cmd](start.cmd) in the repository root, or run the following command from the root.
 
-- **Node.js** 22.19 or higher
-- **Docker Desktop** (for running the local database and cache services)
+```powershell
+npm start
+```
 
-#### 2. Setup & Launch
+On first launch, the script creates missing local configuration files from the examples, generates random secrets and a site admin password, starts PostgreSQL and Redis, installs dependencies for all four projects, generates the Prisma client, and applies database migrations. It starts the site and workspace, both admin apps, the API, Worker and Pi, then checks readiness and prints the local URLs.
+
+- Find the site admin credentials in `admin/.env.local` under `ADMIN_USERNAME` and `ADMIN_PASSWORD`. See below for the separate operations administrator setup.
+- Subsequent launches reuse existing settings and matching dependencies. If all services are running, the script only checks their status. After pulling updates, stop the apps with `Ctrl+C` in the original terminal and run `npm start` again.
+- This launcher is for local development. If only some ports are occupied, it reports the conflict and exits. After `Ctrl+C`, run `docker compose stop` to stop PostgreSQL and Redis as well.
+
+#### 2. Manual installation and startup (optional)
 
 ```powershell
 # Copy sample environment files

@@ -20,11 +20,12 @@ const services = [
 
 const paint = (code, text) => (process.stdout.isTTY ? `\u001b[${code}m${text}\u001b[0m` : text);
 const children = [];
-let stopping = false;
+export const lifecycle = new AbortController();
 
 for (const service of services) {
-  const child = spawn(service.command, service.args, {
-    shell: process.platform === "win32",
+  const npm = process.env.npm_execpath;
+  const child = spawn(npm ? process.execPath : service.command, npm ? [npm, ...service.args] : service.args, {
+    shell: !npm && process.platform === "win32",
     env: process.env,
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -44,7 +45,7 @@ for (const service of services) {
   relay(child.stderr, process.stderr);
 
   child.on("exit", (code, signal) => {
-    if (stopping) return;
+    if (lifecycle.signal.aborted) return;
     child.exitCode = code ?? 1;
     if (service.optional) {
       console.warn(`${paint(33, `[${service.name}]`)} 后台已退出（code=${code ?? "null"} signal=${signal ?? "null"}），其他服务继续运行。`);
@@ -55,9 +56,9 @@ for (const service of services) {
   });
 }
 
-function shutdown(code) {
-  if (stopping) return;
-  stopping = true;
+export function shutdown(code) {
+  if (lifecycle.signal.aborted) return;
+  lifecycle.abort();
   for (const { child } of children) {
     if (child.exitCode !== null || child.signalCode !== null) continue;
     child.kill("SIGTERM");

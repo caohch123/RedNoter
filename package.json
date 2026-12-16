@@ -6,6 +6,7 @@
     "node": ">=22.19.0"
   },
   "scripts": {
+    "start": "node tools/start-local.mjs",
     "db:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy",
     "dev:api": "tsx server/api.ts",
