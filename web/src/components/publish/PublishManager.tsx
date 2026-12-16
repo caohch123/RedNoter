@@ -828,39 +828,10 @@ function PublishContent() {
                   </button>
 
                   <div className={styles.cardFooter} data-card-footer="true">
-                    <button
-                      type="button"
-                      className={styles.publishBtn}
-                      onClick={() => setActiveItem(item)}
-                    >
-                      <QrCode size={14} aria-hidden="true" />
-                      扫码发布
-                    </button>
-                    <div className={styles.cardFooterIcons}>
-                      <button
-                        type="button"
-                        className={styles.iconOnlyBtn}
-                        aria-label="预览"
-                        title="预览"
-                        onClick={() => openPreview(item)}
-                      >
-                        <Eye size={14} aria-hidden="true" />
-                      </button>
-                      <button
-                        type="button"
-                        className={styles.iconOnlyBtn}
-                        aria-label="复制"
-                        title={copiedKey === `card-${item.finalizationId}` ? "已复制" : "复制标题、正文和标签"}
-                        onClick={() => void handleCopy(`card-${item.finalizationId}`, fullCopyText(item))}
-                      >
-                        {copiedKey === `card-${item.finalizationId}` ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
-                      </button>
-                      <button type="button" className={styles.iconOnlyBtn} aria-label="导出发布包"
-                        title="导出发布包" disabled={!!exporting} onClick={() => void download(item.finalizationId)}>
-                        {exporting === item.finalizationId ? <Loader2 size={14} /> : <Download size={14} />}
-                      </button>
-                      {confirmDeleteId === item.finalizationId ? (
-                        <>
+                    {confirmDeleteId === item.finalizationId ? (
+                      <>
+                        <span className={styles.deleteConfirmHint}>确认删除？</span>
+                        <div className={styles.cardFooterIcons}>
                           <button
                             type="button"
                             className={styles.cancelConfirmBtn}
@@ -877,19 +848,53 @@ function PublishContent() {
                           >
                             {deletingId === item.finalizationId ? "…" : "确认"}
                           </button>
-                        </>
-                      ) : (
+                        </div>
+                      </>
+                    ) : (
+                      <>
                         <button
                           type="button"
-                          className={styles.iconOnlyBtn}
-                          title="删除"
-                          aria-label="删除"
-                          onClick={() => setConfirmDeleteId(item.finalizationId)}
+                          className={styles.publishBtn}
+                          onClick={() => setActiveItem(item)}
                         >
-                          <Trash2 size={14} aria-hidden="true" />
+                          <QrCode size={14} aria-hidden="true" />
+                          扫码发布
                         </button>
-                      )}
-                    </div>
+                        <div className={styles.cardFooterIcons}>
+                          <button
+                            type="button"
+                            className={styles.iconOnlyBtn}
+                            aria-label="预览"
+                            title="预览"
+                            onClick={() => openPreview(item)}
+                          >
+                            <Eye size={14} aria-hidden="true" />
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.iconOnlyBtn}
+                            aria-label="复制"
+                            title={copiedKey === `card-${item.finalizationId}` ? "已复制" : "复制标题、正文和标签"}
+                            onClick={() => void handleCopy(`card-${item.finalizationId}`, fullCopyText(item))}
+                          >
+                            {copiedKey === `card-${item.finalizationId}` ? <Check size={14} aria-hidden="true" /> : <Copy size={14} aria-hidden="true" />}
+                          </button>
+                          <button type="button" className={styles.iconOnlyBtn} aria-label="导出发布包"
+                            title="导出发布包" disabled={!!exporting} onClick={() => void download(item.finalizationId)}>
+                            {exporting === item.finalizationId ? <Loader2 size={14} /> : <Download size={14} />}
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.iconOnlyBtn}
+                            title="删除"
+                            aria-label="删除"
+                            onClick={() => setConfirmDeleteId(item.finalizationId)}
+                          >
+                            <Trash2 size={14} aria-hidden="true" />
+                          </button>
+                        </div>
+                      </>
+                    )}
                   </div>
                 </PublishTiltCard>
               );
