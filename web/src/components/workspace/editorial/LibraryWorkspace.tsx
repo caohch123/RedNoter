@@ -149,7 +149,7 @@ export function LibrarySearch({ query, onSearch, label, sort }: { query: string;
         placeholder={label}
         leadingIcon={<Search size={15} aria-hidden="true" />}
       />
-      {sort ?? <EditorialButton type="submit">搜索</EditorialButton>}
+      {sort ?? <EditorialButton type="submit" variant="ghost">搜索</EditorialButton>}
     </form>
   );
 }
@@ -301,7 +301,6 @@ export function LibraryEntry({ title, excerpt, media, revealIndex, meta, tags, s
 }) {
   return (
     <article className={styles.entry} style={{ animationDelay: `${revealIndex * 45}ms` }} data-selected={selected || undefined}>
-      {onSelect && <input type="checkbox" aria-label={`选择 ${title}`} checked={selected} onChange={onSelect} />}
       <button type="button" className={styles.entryBody} onClick={onOpen}>
         {/* Queue assigns src only when visible and the previous thumbnail has finished. */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -311,7 +310,14 @@ export function LibraryEntry({ title, excerpt, media, revealIndex, meta, tags, s
           {excerpt && <span className={styles.excerpt}>{cleanNoteText(excerpt)}</span>}
           {meta && <span className={styles.meta}>{meta}</span>}
         </span>
-        <span className={styles.entryArrow} aria-hidden="true"><ArrowUpRight size={16} /></span>
+      </button>
+      <button
+        type="button"
+        className={styles.entrySelectBtn}
+        aria-pressed={Boolean(selected)}
+        onClick={onSelect ?? onOpen}
+      >
+        {selected ? <><Check size={13} aria-hidden="true" />已选中</> : "选中"}
       </button>
       {!!tags?.length && <div className={styles.entryTags}>{tags.slice(0, 4).map((tag) => <ContentTag key={tag} label={tag} />)}</div>}
     </article>

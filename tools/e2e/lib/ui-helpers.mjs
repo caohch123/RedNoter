@@ -86,7 +86,7 @@ export async function migrateLegacyMaterials(page) {
 }
 
 export async function confirmLinkedImport(page) {
-  const picker = page.getByRole("dialog", { name: "引用素材与话题", exact: true });
+  const picker = page.getByRole("dialog", { name: "引用素材", exact: true });
   await picker.getByRole("button", { name: "引用到工作稿", exact: true }).click();
   await picker.waitFor({ state: "hidden" });
 }

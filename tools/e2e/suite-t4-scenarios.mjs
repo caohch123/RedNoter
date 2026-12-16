@@ -198,7 +198,7 @@ export function registerTier4Tests(registry) {
       await gotoWorkspace(page, "/workspace/create");
       await waitForCreateReady(page);
       await page.getByRole("button", { name: "引用素材", exact: true }).click();
-      const picker = page.getByRole("dialog", { name: "引用素材与话题" });
+      const picker = page.getByRole("dialog", { name: "引用素材" });
       await picker.getByText("透气面料_" + tag, { exact: true }).click();
       await picker.getByLabel("引用方式").selectOption("original_facts");
       await confirmLinkedImport(page);

@@ -123,8 +123,13 @@ export async function auditEditorialPage(
         }
       }
 
+      const resolveModalEl = (sel) => {
+        if (!sel) return null;
+        return Array.from(document.querySelectorAll(sel)).reverse().find(isVisible) ?? document.querySelector(sel);
+      };
+
       if (modalSel) {
-        const modalEl = document.querySelector(modalSel);
+        const modalEl = resolveModalEl(modalSel);
         if (!modalEl || !isVisible(modalEl)) {
           violations.push(`Expected visible modal matching "${modalSel}"`);
         } else {
@@ -140,7 +145,7 @@ export async function auditEditorialPage(
       }
 
       // 2. Scan visible UI elements for forbidden tokens, Berry Red exclusivity, and contrast
-      const rootScope = modalSel ? (document.querySelector(modalSel) ?? document.body) : document.body;
+      const rootScope = modalSel ? (resolveModalEl(modalSel) ?? document.body) : document.body;
       const allEls = Array.from(
         rootScope.querySelectorAll("button, a, [role='tab'], [role='button'], span, small, p, h1, h2, h3, label, input, textarea, select, div"),
       );
