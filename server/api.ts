@@ -1,3 +1,4 @@
+import { draftView, noteOf, noteEqual, parsePreviousNote, type DraftNoteSnapshot } from "./draft-view.js";
 import { orderedImages, publishPackage } from "./publish-package.js";
 import { registerIdentityRoutes, resolveWorkspaceIdentity, requireOperationsIdentity } from "./auth.js";
 import { registerCreditRoutes, reserveCredits, settleRunCredits, releaseDraftCredits } from "./credits.js";
@@ -37,37 +38,6 @@ const idSchema = z.object({ id: z.uuid() });
 const revisionSchema = z.object({ revision: z.number().int().nonnegative() });
 const pathId = (req: FastifyRequest) => idSchema.parse(req.params).id;
 const noteName = z.string().trim().min(1, "请填写笔记名").refine((name) => Array.from(name).length <= 40, "笔记名最多 40 字");
-const emptyWorkingData = JSON.stringify(emptyDraft);
-const previousNoteSchema = z.object({
-  title: z.string(),
-  body: z.string(),
-  tags: z.array(z.string()),
-  recordedAt: z.string().optional(),
-});
-type DraftNoteSnapshot = { title: string; body: string; tags: string[] };
-const noteOf = (data: DraftNoteSnapshot): DraftNoteSnapshot => ({
-  title: data.title,
-  body: data.body,
-  tags: data.tags,
-});
-const noteEqual = (a: DraftNoteSnapshot, b: DraftNoteSnapshot) =>
-  a.title === b.title && a.body === b.body && JSON.stringify(a.tags) === JSON.stringify(b.tags);
-const parsePreviousNote = (raw: unknown) => {
-  const parsed = previousNoteSchema.safeParse(raw);
-  return parsed.success ? parsed.data : null;
-};
-
-function draftView(draft: Draft) {
-  const data = draftSchema.parse(draft.data);
-  const savedParsed = draft.savedData ? draftSchema.parse(draft.savedData) : null;
-  const hasUnsavedChanges = savedParsed
-    ? draft.name !== draft.savedName || JSON.stringify(data) !== JSON.stringify(savedParsed)
-    : Boolean(draft.name || JSON.stringify(data) !== emptyWorkingData);
-  const savedNote = savedParsed ? noteOf(savedParsed) : null;
-  const previousNote = parsePreviousNote((draft as { previousNote?: unknown }).previousNote);
-  return { id: draft.id, revision: draft.revision, name: draft.name, data, updatedAt: draft.updatedAt,
-    savedAt: draft.savedAt, savedNote, previousNote, hasUnsavedChanges };
-}
 const candidateSources = z.object({ sources: z.array(webSourceSchema) });
 const runView = (run: Run, restoredRevision = 0) => ({
   id: run.id, baseRevision: run.baseRevision, kind: run.kind, status: run.status,

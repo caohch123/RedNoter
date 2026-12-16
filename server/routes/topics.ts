@@ -1,4 +1,4 @@
-import { Prisma, type TopicCategory, type TopicItem, type TopicWatch } from "@prisma/client";
+import { Prisma, type MaterialItem, type TopicCategory, type TopicItem, type TopicWatch } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { db, env } from "../config.js";
@@ -155,6 +155,13 @@ export async function saveTopicItemToMaterial(
     },
   });
 
+  const finish = async (material: MaterialItem, created: boolean) => {
+    const savedImagesCount = kind === "post"
+      ? await saveSplitTopicImages(ownerId, topicItem, input.folderId, tags)
+      : 0;
+    return { material: materialItemView(material), created, savedImagesCount };
+  };
+
   if (existing) {
     const linked = await db.$transaction(async (tx) => {
       const patch: Prisma.MaterialItemUpdateInput = {};
@@ -170,10 +177,7 @@ export async function saveTopicItemToMaterial(
       }
       return material;
     });
-    const savedImagesCount = kind === "post"
-      ? await saveSplitTopicImages(ownerId, topicItem, input.folderId, tags)
-      : 0;
-    return { material: materialItemView(linked), created: false, savedImagesCount };
+    return finish(linked, false);
   }
 
   const sourceRefs = kind === "post" || kind === "image" ? parseStoredMediaRefs(topicItem.mediaRefs) : [];
@@ -186,8 +190,9 @@ export async function saveTopicItemToMaterial(
     240,
   );
 
+  let created: MaterialItem;
   try {
-    const created = await db.$transaction(async (tx) => {
+    created = await db.$transaction(async (tx) => {
       const material = await tx.materialItem.create({
         data: {
           ownerId,
@@ -221,24 +226,19 @@ export async function saveTopicItemToMaterial(
       });
       return material;
     });
-    const savedImagesCount = kind === "post"
-      ? await saveSplitTopicImages(ownerId, topicItem, input.folderId, tags)
-      : 0;
-    return { material: materialItemView(created), created: true, savedImagesCount };
   } catch (error) {
     await cleanupStoredMedia(copiedRefs);
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") {
       const raced = await db.materialItem.findUnique({ where: { ownerId_dedupKey: { ownerId, dedupKey } } });
       if (raced) {
         await db.topicItem.update({ where: { id: topicItem.id }, data: { savedMaterialId: raced.id } });
-        const savedImagesCount = kind === "post"
-          ? await saveSplitTopicImages(ownerId, topicItem, input.folderId, tags)
-          : 0;
-        return { material: materialItemView(raced), created: false, savedImagesCount };
+        return finish(raced, false);
       }
     }
     throw error;
   }
+  // The committed material now owns copiedRefs, even if splitting fails.
+  return finish(created, true);
 }
 
 export function registerTopicRoutes(

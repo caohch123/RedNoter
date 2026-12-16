@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { acknowledgePrompt, isSettled, type PiActiveRequest } from "./prompt";
 import { ApiError } from "@/lib/api/client";
 import {
   pi,
@@ -8,7 +9,7 @@ import {
   type PiEvent,
   type PiMessage,
   type PiModel,
-  type PiPromptOptions,
+  type PiPrompt,
   type PiRequestStatus,
   type PiState,
   type PiUiRequest,
@@ -21,7 +22,7 @@ export type PiSendResult =
   | { ok: true; requestId: string }
   | { ok: false; requestId: string; code: string; status: number; message: string; retryable: boolean; conflict: boolean };
 
-export type PiActiveRequest = { requestId: string; status: PiRequestStatus; error?: string };
+
 
 type SessionNotice = { id: string; text: string; kind: "info" | "warning" | "error" };
 type SessionRetryInfo = { attempt: number; maxAttempts: number; delayMs?: number; errorMessage?: string };
@@ -231,7 +232,7 @@ export function usePiSession(draftId: string | undefined, enabled: boolean) {
       const reqStatus = typeof data.status === "string" ? (data.status as PiRequestStatus) : null;
       const reqError = typeof data.error === "string" ? data.error : undefined;
       if (requestId && reqStatus) {
-        const settled = reqStatus === "succeeded" || reqStatus === "failed" || reqStatus === "cancelled";
+        const settled = isSettled(reqStatus);
         updateKeyStore(targetKey, (prev) => ({
           ...prev,
           activeRequest: { requestId, status: reqStatus, error: reqError },
@@ -504,37 +505,33 @@ export function usePiSession(draftId: string | undefined, enabled: boolean) {
     };
   }, [activeKey, applySnapshot, cancelPendingStream, updateKeyStore]);
 
-  const send = useCallback(async (
-    text: string,
-    mode: "send" | "steer" | "followUp",
-    extra?: PiPromptOptions,
-  ): Promise<PiSendResult> => {
-    const requestId = extra?.requestId ?? crypto.randomUUID();
+  const send = useCallback(async (prompt: PiPrompt): Promise<PiSendResult> => {
+    const { requestId } = prompt;
     if (!activeKey || !currentSessionId) {
       return { ok: false, requestId, code: "PI_NOT_READY", status: 0, message: "写作助手尚未就绪", retryable: false, conflict: false };
     }
+    if (prompt.sessionId !== currentSessionId) {
+      return { ok: false, requestId, code: "PI_SESSION_CHANGED", status: 409, message: "对话已切换", retryable: false, conflict: true };
+    }
     try {
-      const res = await pi.prompt(activeKey, {
-        text,
-        mode,
-        requestId,
-        sessionId: currentSessionId,
-        workspace: extra?.workspace,
-        workspacePaths: extra?.workspacePaths,
-        revision: extra?.revision,
-        kind: extra?.kind,
-      });
-      updateKeyStore(activeKey, (prev) => ({
+      const res = await pi.prompt(activeKey, prompt);
+      updateKeyStore(activeKey, (prev) => prev.state?.sessionId !== prompt.sessionId ? prev : ({
         ...prev,
-        activeRequest: { requestId, status: res.status ?? "running", error: res.error },
-        streaming: mode === "send" ? { text: "", thinking: "" } : prev.streaming,
+        ...acknowledgePrompt(prev, prompt, res),
       }));
+      if (res.duplicate && res.status && isSettled(res.status)) {
+        if (res.status !== "succeeded" && res.status !== "done") {
+          return { ok: false, requestId, code: "PI_REQUEST_ENDED", status: 202,
+            message: res.error || "原请求已结束，请重新发送。", retryable: false, conflict: false };
+        }
+        void refresh().catch(() => undefined);
+      }
       return { ok: true, requestId };
     } catch (cause) {
       const code: string = cause instanceof ApiError ? cause.code : "UNKNOWN";
       const status = cause instanceof ApiError ? cause.status : 0;
       const message = cause instanceof Error ? cause.message : "发送失败";
-      const conflict = status === 409 && (code === "REVISION_CONFLICT" || code === "PI_SESSION_CHANGED" || code === "PI_REFERENCE_CHANGED");
+      const conflict = status === 409 && (code === "REVISION_CONFLICT" || code === "PI_SESSION_CHANGED" || code === "PI_REFERENCE_CHANGED" || code === "REQUEST_ID_CONFLICT");
       const retryable = status === 0 || status === 502 || status === 503 || status === 504
         || code === "NETWORK_ERROR" || code === "PI_RUNNER_UNAVAILABLE" || code === "PI_EXECUTION_FAILED";
       if (code === "PI_SESSION_CHANGED") {

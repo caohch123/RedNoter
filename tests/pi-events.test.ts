@@ -81,6 +81,7 @@ test("subscribeFrom 先按序回放历史再投递实时事件，不乱序也不
     log.append("state", { step: 5 });
     await sub.ready;
     sub.close();
+    await log.flush();
 
     assert.equal(resets, 0);
     assert.deepEqual(received, [1, 2, 3, 4, 5]);
@@ -113,6 +114,7 @@ test("subscribeFrom 超出回放上限时触发 snapshot 重置，再续发增�
     await sub.ready;
     log.append("state", { step: 7 });
     sub.close();
+    await log.flush();
 
     assert.equal(resetAt, 5);
     assert.deepEqual(received, [6, 7]);

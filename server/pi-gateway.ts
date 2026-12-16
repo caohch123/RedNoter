@@ -494,9 +494,11 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
       intent: res.intent,
       workspaceFile: res.workspaceFile,
       piSynced: res.piSynced,
+      syncedImages: res.syncedImages,
+      piNotice: res.piNotice,
       piPath: res.piPath,
       mediaId: res.mediaId,
-      summary: `已将参考内容写入工作区 ${res.piPath}（当前草稿版本 v${res.draft.revision}）`,
+      summary: res.piNotice ?? `已将参考内容写入工作区 ${res.piPath}（当前草稿版本 v${res.draft.revision}）`,
     };
   });
 

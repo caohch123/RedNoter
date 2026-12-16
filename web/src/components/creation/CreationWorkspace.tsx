@@ -4,6 +4,7 @@ import {
   useCallback,
   useEffect,
   useId,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -709,6 +710,9 @@ function Brief({
                   </>
                 )}
               </button>
+              {analysisRun?.result?.referenceImport?.piNotice && (
+                <div className={styles.xhsErrorBox} role="status">{analysisRun.result.referenceImport.piNotice}</div>
+              )}
               {analysisRun?.status === "failed" && analysisRun.error && (
                 <div className={styles.xhsErrorBox} role="alert">
                   {analysisRun.error}
@@ -1337,7 +1341,11 @@ function writeBriefPinned(next: boolean) {
 }
 
 export function CreationWorkspace() {
-  const work = useCreation();
+  const { toasts, pushToast, dismissToast } = useEditorialToast();
+  const warnImport = useCallback((message: string) => {
+    pushToast({ tone: "warning", message });
+  }, [pushToast]);
+  const work = useCreation(warnImport);
   const { preferences } = useUserPreferences();
   const { registerBridge } = useWorkspaceShell();
   const visualStylePrompt = preferences.create.canvas.visualStylePrompt.trim();
@@ -1355,7 +1363,6 @@ export function CreationWorkspace() {
   }
   const briefOverlayActive = briefShouldShow || briefClosing;
   const [libraryDraftId, setLibraryDraftId] = useState<string | null>(null);
-  const { toasts, pushToast, dismissToast } = useEditorialToast();
 
   const workspace = useRef<HTMLElement>(null);
   const piPanel = useRef<PiPanelHandle | null>(null);
@@ -1373,7 +1380,6 @@ export function CreationWorkspace() {
 
   const lastWorkspaceVersion = useRef<{ draftId: string; version: number } | null>(null);
   const seenAnalyzeRuns = useRef(new Set<string>());
-  const handledNewParam = useRef(false);
 
   const [step, setStep] = useState(0);
   const [focus, setFocus] = useState<{ target: string; fallback?: string }>();
@@ -1410,17 +1416,17 @@ export function CreationWorkspace() {
   const { draft } = work;
 
   useEffect(() => {
-    if (handledNewParam.current || !draft) return;
-    const params = new URLSearchParams(window.location.search);
-    if (params.get("new") === "1") {
-      handledNewParam.current = true;
+    if (!draft?.id) return;
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("new") !== "1") return;
+    const frame = requestAnimationFrame(() => {
+      url.searchParams.delete("new");
+      window.history.replaceState(null, "", url);
       setNameInput("");
       setDraftPrompt({ kind: "new" });
-      params.delete("new");
-      const nextUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ""}`;
-      window.history.replaceState(null, "", nextUrl);
-    }
-  }, [draft]);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [draft?.id]);
 
   useEffect(() => {
     if (!briefClosing) return;
@@ -1507,13 +1513,16 @@ export function CreationWorkspace() {
       setStep(0);
       focusEntry("topic", "brief");
     }
-  }, [briefPinned, draft?.data.settings.mode, draft?.data.settings.source, focusEntry]);
+  }, [briefPinned, draft, focusEntry]);
 
   const { openPrefilledBrief, setOpenPrefilledBrief } = work;
   useEffect(() => {
     if (!openPrefilledBrief) return;
-    showBrief();
-    setOpenPrefilledBrief(false);
+    const frame = requestAnimationFrame(() => {
+      showBrief();
+      setOpenPrefilledBrief(false);
+    });
+    return () => cancelAnimationFrame(frame);
   }, [openPrefilledBrief, setOpenPrefilledBrief, showBrief]);
 
   function fillBrief() {
@@ -1553,7 +1562,6 @@ export function CreationWorkspace() {
   }
 
   const workRef = useRef(work);
-  workRef.current = work;
 
   const openDraft = useCallback(
     async (target: OpenDraft) => {
@@ -1601,31 +1609,7 @@ export function CreationWorkspace() {
 
   const isAdmin = Boolean(work.config?.admin);
 
-  const bridgeCallbacksRef = useRef({
-    setBriefOpen,
-    setBriefPinned: (pinned: boolean) => {
-      writeBriefPinned(pinned);
-      if (pinned) setBriefOpen(false);
-    },
-    setCanvasView: (view: CanvasViewMode) => setCanvasOverride(view),
-    setZenMode,
-    selectDraft: (id: string) => {
-      if (id !== workRef.current.draft?.id) void openDraft({ id });
-    },
-    newDraft: () => openNamePrompt("new"),
-    pinDraft: (item: Summary) => void workRef.current.pinDraft(item.id, !item.pinnedAt),
-    deleteDraft: (item: Summary) => setDraftPrompt({ kind: "delete", item }),
-    searchDrafts: (q: string) => void workRef.current.loadList(q, undefined, { silent: true }),
-    loadMoreDrafts: (q: string) => {
-      const c = workRef.current.cursor;
-      if (c) void workRef.current.loadList(q, c);
-    },
-    sendQuickPrompt: prefillPi,
-    refreshPiSession: async () => {
-      await piPanel.current?.refreshSession();
-    },
-  });
-  bridgeCallbacksRef.current = {
+  const bridgeCallbacks = {
     setBriefOpen,
     setBriefPinned: (pinned: boolean) => {
       writeBriefPinned(pinned);
@@ -1649,6 +1633,12 @@ export function CreationWorkspace() {
       await piPanel.current?.refreshSession();
     },
   };
+
+  const bridgeCallbacksRef = useRef(bridgeCallbacks);
+  useLayoutEffect(() => {
+    workRef.current = work;
+    bridgeCallbacksRef.current = bridgeCallbacks;
+  });
 
   useEffect(() => {
     registerBridge({
@@ -1896,16 +1886,20 @@ export function CreationWorkspace() {
                 onImportLibraryImages={async (materialIds) => {
                   let firstMediaId: string | null = null;
                   let countAdded = 0;
+                  let pendingSync = 0;
                   for (const materialId of materialIds) {
                     const imported = await work.importLibrarySource({ materialId, intent: "gallery_image" });
                     countAdded += 1;
+                    if (!imported.piSynced) pendingSync += 1;
                     if (!firstMediaId && imported.mediaId) firstMediaId = imported.mediaId;
                   }
                   if (firstMediaId && draft) {
                     setPreview({ draftId: draft.id, selection: { type: "image", id: firstMediaId } });
                   }
                   void piPanel.current?.refreshFiles();
-                  if (countAdded > 0) {
+                  if (pendingSync) {
+                    warnImport(`已添加 ${countAdded} 张配图，另有 ${pendingSync} 份素材说明尚未同步到助手工作区。`);
+                  } else if (countAdded > 0) {
                     pushToast({ tone: "success", message: `已从素材库添加 ${countAdded} 张配图。` });
                   }
                 }}

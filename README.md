@@ -18,7 +18,15 @@
 - **发布管理**：集中查看已完成定稿的作品卡片，支持一键复制标题、全文与标签、查看成稿预览，以及生成手机扫码发布二维码（可随时作废并重新生成）。
 - **日常体验**：支持浅色 / 暗夜双主题切换、可折叠侧边栏、`Ctrl / ⌘ + K` 快速搜索跳转、停止编辑后自动保存与手动版本备份恢复。
 
+### 多窗口编辑与重试
+
+- **草稿冲突**　两个窗口分别修改标题和正文时，工作稿会自动合并。双方改动同一字段且内容不同时，系统会暂停保存，等你选择要保留的内容。导入配图会保留文字对比和恢复记录。
+- **原样重试**　提问发送失败时，点击「原样重试」会沿用原来的文字、草稿版本、引用和会话。要使用修改后的内容，请重新发送。
+- **素材同步**　收藏整篇话题后，拆图失败可以重试，已入库的主素材会保留。如果助手只能读取部分图片，工作区会显示同步提示。
+
 ### 快速开始
+
+> **已有环境升级**　拉取更新后，在仓库根目录运行 `npm run db:migrate`，再启动应用。本次迁移会补齐扫码发布配置表和交接会话表，保留已有数据。
 
 #### 1. 环境准备
 
@@ -94,11 +102,15 @@ npm run dev
 npm run typecheck
 npm --prefix web run build
 
+# 检查工作稿合并与对话重试（无需数据库）
+node --import tsx --test tests/creation-state.test.ts
+
 # 运行桌面端工作区全链路验证（需先启动本地服务）
 node tools/e2e/run-all.mjs --tier=1
 ```
 
 更多细节可查阅：
+- [创作工作区术语表](GLOSSARY.md)
 - [官网内容后台说明](admin/README.md)
 - [工作台运营后台说明](admin-console/README.md)
 - [浏览器扩展与开发工具说明](tools/README.md)
@@ -121,7 +133,15 @@ StarPick (摘星) is an all-in-one workspace for Xiaohongshu content creators. I
 - **Publish Management**: Review finalized notes, copy full text and tags in one click, preview layouts, and generate scannable QR codes to hand off notes to your phone for publishing (with one-click QR regeneration).
 - **Thoughtful Workspace Experience**: Light and Dark themes, collapsible sidebar, `Ctrl / ⌘ + K` quick search and navigation, automatic draft saving, and manual version snapshots.
 
+### Editing across windows and retrying
+
+- **Draft conflicts** — Changes to different fields, such as a title in one window and body text in another, merge automatically. If the same field changes differently, saving pauses until you choose which version to keep. Importing images preserves text comparisons and recovery history.
+- **Retry unchanged** — After a failed send, retrying reuses the original prompt, draft revision, references, and conversation. Send a new message to use your edits.
+- **Asset sync** — If saving individual images fails, you can retry without losing the saved post. The workspace reports when the assistant can read only some of the images.
+
 ### Quick Start
+
+> **Upgrading an existing installation** — After pulling updates, run `npm run db:migrate` from the repository root before starting the app. This migration adds missing mobile publishing configuration and handoff tables while preserving existing data.
 
 #### 1. Prerequisites
 
@@ -197,11 +217,15 @@ npm run dev
 npm run typecheck
 npm --prefix web run build
 
+# Check draft merging and prompt retries without a database
+node --import tsx --test tests/creation-state.test.ts
+
 # Run desktop workspace end-to-end checks (with local servers running)
 node tools/e2e/run-all.mjs --tier=1
 ```
 
 Additional guides in this repository:
+- [Workspace glossary (Chinese)](GLOSSARY.md)
 - [Site Admin Guide](admin/README.md)
 - [Operations Console Guide](admin-console/README.md)
 - [Tools & Extension Guide](tools/README.md)

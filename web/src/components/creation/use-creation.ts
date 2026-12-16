@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { mergeDraft, type WorkingBuffer } from "./draft-merge";
 import { ApiError } from "@/lib/api/client";
 import { useCurrentUser } from "@/components/workspace/CurrentUser";
 import { active, creation, type Checks, type CreationConfig, type Data, type Draft, type ImportMaterialInput, type ImportMaterialIntent, type ImportMaterialResult, type Reference, type Run, type Summary } from "@/lib/api/creation";
@@ -9,7 +10,6 @@ function message(error: unknown) {
   return error instanceof Error ? error.message : "操作暂未完成，请重试";
 }
 
-type WorkingBuffer = Pick<Draft, "revision" | "name" | "data">;
 const bufferKey = (id: string) => `zhaixing:working:${id}`;
 function readBuffer(id: string): WorkingBuffer | null {
   try {
@@ -19,7 +19,7 @@ function readBuffer(id: string): WorkingBuffer | null {
 }
 function updateBuffer(id: string, value?: WorkingBuffer) {
   try {
-    if (value) sessionStorage.setItem(bufferKey(id), JSON.stringify({ revision: value.revision, name: value.name, data: value.data }));
+    if (value) sessionStorage.setItem(bufferKey(id), JSON.stringify({ revision: value.revision, name: value.name, data: value.data, base: value.base }));
     else sessionStorage.removeItem(bufferKey(id));
   } catch { /* The synchronized working copy remains available. */ }
 }
@@ -32,12 +32,18 @@ const activePollInterval = 2_000;
 const idlePollInterval = 12_000;
 const mediaKinds = new Set<string>(["cover", "image", "textToVideo", "imageToVideo"]);
 
-export function useCreation() {
+export function useCreation(onImportWarning?: (message: string) => void) {
   const user = useCurrentUser();
   const recentKey = user ? "zhaixing:last-draft:" + user.id : null;
   const current = useRef<Draft | null>(null);
   const cleanData = useRef<Data | null>(null);
   const cleanName = useRef<string | null>(null);
+  const baseline = useCallback(() => {
+    return cleanData.current ? { name: cleanName.current, data: cleanData.current } : undefined;
+  }, []);
+  const bufferEdits = useCallback((value: Draft) => {
+    updateBuffer(value.id, { ...value, base: baseline() });
+  }, [baseline]);
   const saving = useRef<Promise<Draft | null> | null>(null);
   const lastFlushError = useRef("");
   const locked = useRef(false);
@@ -78,14 +84,21 @@ export function useCreation() {
     const buffer = id && recover ? readBuffer(id) : null;
     const hasBuffer = Boolean(buffer && (buffer.name !== opened.name || JSON.stringify(buffer.data) !== JSON.stringify(opened.data)));
     const differentRevision = Boolean(buffer && buffer.revision !== opened.revision);
-    showDraft(hasBuffer && buffer ? { ...opened, ...buffer } : opened);
-    cleanData.current = opened.data;
-    cleanName.current = opened.name;
-    if (!hasBuffer) updateBuffer(opened.id);
+    const local = hasBuffer && buffer ? { ...opened, name: buffer.name, data: buffer.data, revision: buffer.revision } : opened;
+    const base = differentRevision
+      ? buffer?.base?.data?.settings ? buffer.base : undefined
+      : opened;
+    const merged = hasBuffer ? mergeDraft(base, local, opened) : opened;
+    const pending = merged !== opened;
+    showDraft(merged ?? local);
+    cleanData.current = merged ? opened.data : base?.data ?? null;
+    cleanName.current = merged ? opened.name : base?.name ?? null;
+    if (pending) bufferEdits(merged ?? local);
+    else updateBuffer(opened.id);
     setRuns(opened.runs);
-    setFinalId(hasBuffer ? null : opened.finalizationId);
-    markConflict(hasBuffer && differentRevision);
-    setState(hasBuffer ? differentRevision ? "未保存" : "待保存" : "已保存");
+    setFinalId(pending ? null : opened.finalizationId);
+    markConflict(!merged);
+    setState(!merged ? "未保存" : pending ? "待保存" : "已保存");
     setReview(null);
     const url = new URL(window.location.href);
     url.searchParams.set("draft", opened.id);
@@ -94,7 +107,7 @@ export function useCreation() {
       try { localStorage.setItem(recentKey, opened.id); } catch { /* The draft link still works. */ }
     }
     return opened;
-  }, [showDraft, markConflict, recentKey]);
+  }, [showDraft, markConflict, recentKey, bufferEdits]);
 
   const fetchList = useCallback(async (query = listQuery.current, after?: string, options?: { silent?: boolean }) => {
     listQuery.current = query;
@@ -150,6 +163,7 @@ export function useCreation() {
           if (sourceId === "undefined" || !/^[\da-f-]{36}$/i.test(sourceId)) throw new Error("来源链接无效，请从话题追踪或素材库重新打开。");
           const result = await creation.createFromSource({ materialId: materialId ?? undefined, topicItemId: topicItemId ?? undefined, mode, intent });
           await choose(result.draft.id);
+          if (result.imported?.piNotice) onImportWarning?.(result.imported.piNotice);
           withoutSourceParams();
           setOpenPrefilledBrief(wantsBrief);
           return;
@@ -221,7 +235,7 @@ export function useCreation() {
     } finally {
       setLoading(false);
     }
-  }, [choose, fetchList, showDraft, recentKey]);
+  }, [choose, fetchList, showDraft, recentKey, onImportWarning]);
   const initialized = useRef(false);
   useEffect(() => {
     if (!initialized.current && recentKey) {
@@ -239,20 +253,36 @@ export function useCreation() {
     setState("保存中…");
     const operation = (async () => {
       try {
-        const saved = await creation.save(value);
+        let saved: Draft;
+        try {
+          saved = await creation.save(value);
+        } catch (cause) {
+          if (!(cause instanceof ApiError) || cause.code !== "REVISION_CONFLICT") throw cause;
+          const latest = await creation.detail(value.id);
+          const merged = mergeDraft(baseline(), value, latest);
+          if (!merged) throw cause;
+          saved = merged === latest ? latest : await creation.save(merged);
+        }
         if (saved.name !== cleanName.current) refreshDrafts();
-        cleanData.current = value.data;
-        cleanName.current = value.name;
-        const latest = current.current!;
-        const pendingEdit = latest.data !== value.data || latest.name !== value.name;
-        const next = pendingEdit ? { ...saved, data: latest.data, name: latest.name } : saved;
+        const local = current.current!;
+        // Rebase edits typed while the request was in flight onto the actual response.
+        const next = local === value ? saved : mergeDraft(value, local, saved);
+        if (!next) {
+          markConflict(true);
+          setState("未保存");
+          return null;
+        }
+        cleanData.current = saved.data;
+        cleanName.current = saved.name;
+        const pendingEdit = next !== saved;
         showDraft(next);
-        updateBuffer(next.id, pendingEdit ? next : undefined);
+        if (pendingEdit) bufferEdits(next);
+        else updateBuffer(next.id);
         setState(pendingEdit ? "待保存" : "已保存");
         setError("");
         return next;
       } catch (cause) {
-        const versionChanged = cause instanceof ApiError && cause.status === 409;
+        const versionChanged = cause instanceof ApiError && cause.code === "REVISION_CONFLICT";
         if (versionChanged) markConflict(true);
         const reason = versionChanged ? "" : message(cause);
         lastFlushError.current = reason;
@@ -265,36 +295,18 @@ export function useCreation() {
     const result = await operation;
     if (saving.current === operation) saving.current = null;
     return result;
-  }, [refreshDrafts, markConflict, showDraft]);
+  }, [refreshDrafts, markConflict, showDraft, baseline, bufferEdits]);
 
   const syncForExplicitAction = useCallback(async (): Promise<Draft> => {
     const flushed = await flush();
     if (flushed) return flushed;
-    const local = current.current;
-    if (!local) throw new Error("当前没有可操作的工作稿。");
     if (conflicted.current) {
-      const latest = await creation.detail(local.id);
-      const prevClean = cleanData.current;
-      const mergedData: Data = {
-        ...local.data,
-        coverId: prevClean && local.data.coverId === prevClean.coverId ? latest.data.coverId : local.data.coverId,
-        videoId: prevClean && local.data.videoId === prevClean.videoId ? latest.data.videoId : local.data.videoId,
-        imageIds: prevClean && JSON.stringify(local.data.imageIds) === JSON.stringify(prevClean.imageIds)
-          ? latest.data.imageIds
-          : local.data.imageIds,
-      };
-      const saved = await creation.save({ ...local, revision: latest.revision, data: mergedData });
-      cleanData.current = saved.data;
-      cleanName.current = saved.name;
-      updateBuffer(saved.id);
-      showDraft(saved);
-      setState("已保存");
-      markConflict(false);
-      refreshDrafts();
-      return saved;
+      setConflictNumber((n) => n + 1);
+      setReview(null);
+      throw new Error("工作稿有冲突，请先选择保留的内容。");
     }
     throw new Error(lastFlushError.current || "同步工作稿失败，请检查内容后重试。");
-  }, [flush, markConflict, refreshDrafts, showDraft]);
+  }, [flush]);
 
   const dirty = draft != null && state !== "已保存";
   useEffect(() => {
@@ -401,9 +413,9 @@ export function useCreation() {
               setState("已保存");
               setFinalId(detail.finalizationId);
               setReview(null);
-            } else {
-              markConflict(true);
-              setState("未保存");
+            } else if (!conflicted.current) {
+              await flush();
+              if (request.signal.aborted || current.current?.id !== id) return;
             }
           }
           setRuns(detail.runs);
@@ -449,7 +461,7 @@ export function useCreation() {
       window.removeEventListener("online", whenAvailable);
       window.removeEventListener("offline", pause);
     };
-  }, [draftId, markConflict, refreshDrafts, showDraft]);
+  }, [draftId, flush, refreshDrafts, showDraft]);
 
   const accept = useCallback((saved: Draft) => {
     cleanData.current = saved.data;
@@ -466,7 +478,7 @@ export function useCreation() {
     if (!value || locked.current) return;
     const patch = typeof change === "function" ? change(value.data) : change;
     const next = { ...value, data: { ...value.data, ...patch } };
-    updateBuffer(next.id, next);
+    bufferEdits(next);
     showDraft(next);
     setFinalId(null);
     setReview(null);
@@ -477,7 +489,7 @@ export function useCreation() {
     const value = current.current;
     if (!value || locked.current || value.name === name) return;
     const next = { ...value, name };
-    updateBuffer(next.id, next);
+    bufferEdits(next);
     showDraft(next);
     if (!conflicted.current) setState("待保存");
   }
@@ -494,6 +506,12 @@ export function useCreation() {
       return true;
     } catch (cause) {
       const failure = cause instanceof ApiError && cause.code === "REVISION_CONFLICT";
+      // A revision changed after sync. Never replay a destructive action on unseen content.
+      if (failure && !options?.showConflictReason && current.current) {
+        setReview(null);
+        markConflict(true);
+        setState("未保存");
+      }
       setError(failure && !options?.showConflictReason ? conflicted.current ? "草稿再次更新，请重新选择如何处理。"
         : "当前内容已更新，请重新打开草稿后重试。" : message(cause));
       return false;
@@ -552,16 +570,8 @@ export function useCreation() {
     refreshDrafts();
   });
   const revertText = () => action(async () => {
-    let target = await syncForExplicitAction();
-    let reverted: Draft;
-    try {
-      reverted = await creation.revertText(target);
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 409) throw error;
-      markConflict(true);
-      target = await syncForExplicitAction();
-      reverted = await creation.revertText(target);
-    }
+    const target = await syncForExplicitAction();
+    const reverted = await creation.revertText(target);
     showDraft(reverted);
     cleanData.current = reverted.data;
     cleanName.current = reverted.name;
@@ -576,7 +586,8 @@ export function useCreation() {
     if (!original) return;
     if (keepMine) {
       const latest = await creation.detail(original.id);
-      const saved = await creation.save({ ...original, revision: latest.revision });
+      const merged = mergeDraft(baseline(), original, latest, true)!;
+      const saved = merged === latest ? latest : await creation.save(merged);
       accept(saved);
       markConflict(false);
     } else {
@@ -667,7 +678,7 @@ export function useCreation() {
     if (!value) return;
     const { coverId } = await creation.upload(value.id, file);
     const next = { ...current.current!, data: { ...current.current!.data, coverId } };
-    updateBuffer(next.id, next);
+    bufferEdits(next);
     showDraft(next);
     setFinalId(null);
     setReview(null);
@@ -695,7 +706,7 @@ export function useCreation() {
         if (created.length) {
           const latest = current.current!;
           const next = { ...latest, data: { ...latest.data, imageIds: [...latest.data.imageIds, ...created] } };
-          updateBuffer(next.id, next);
+          bufferEdits(next);
           showDraft(next);
           setFinalId(null);
           setReview(null);
@@ -722,21 +733,12 @@ export function useCreation() {
     setReview(next);
   }, { silent: true });
   const finalize = (kind?: "image" | "video") => action(async () => {
-    let target = await syncForExplicitAction();
-    let final: { finalizationId: string; revision: number };
-    try {
-      final = await creation.finalize(target, kind);
-    } catch (error) {
-      if (!(error instanceof ApiError) || error.status !== 409) throw error;
-      markConflict(true);
-      target = await syncForExplicitAction();
-      const freshChecks = await creation.checks(target.id);
-      if (freshChecks.errors.length) {
-        setReview(freshChecks);
-        throw new Error(freshChecks.errors[0]);
-      }
-      final = await creation.finalize(target, kind);
+    const target = await syncForExplicitAction();
+    if (review && target.revision !== review.revision) {
+      setReview(await creation.checks(target.id));
+      throw new Error("工作稿已更新，请重新确认定稿内容。");
     }
+    const final = await creation.finalize(target, kind);
     if (final.revision !== target.revision) {
       const updated = await creation.detail(target.id);
       accept(updated);
@@ -761,16 +763,8 @@ export function useCreation() {
     save: (name?: string) => {
       if (name) rename(name);
       return action(async () => {
-        let value = await syncForExplicitAction();
-        let savedDraft: Draft;
-        try {
-          savedDraft = await creation.saveDraft(value);
-        } catch (error) {
-          if (!(error instanceof ApiError) || error.status !== 409) throw error;
-          markConflict(true);
-          value = await syncForExplicitAction();
-          savedDraft = await creation.saveDraft(value);
-        }
+        const value = await syncForExplicitAction();
+        const savedDraft = await creation.saveDraft(value);
         showDraft(savedDraft);
         cleanData.current = savedDraft.data;
         cleanName.current = savedDraft.name;

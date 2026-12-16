@@ -6,6 +6,8 @@ import { creation, type ParsedXhsNote, type Run } from "@/lib/api/creation";
 import { pi, type PiAskQuestion, type PiFile, type PiFilesResult, type PiMessage, type PiModel, type PiUiAnswer, type PiUiRequest, type PiUploadSkipped, type PiWorkspaceRef } from "@/lib/api/pi";
 import { useCurrentUser } from "@/components/workspace/CurrentUser";
 import { topicPlaceholder, useComposerDraft } from "./composer-draft";
+import { preparePrompt } from "./prompt";
+import type { PiPrompt } from "@/lib/api/pi";
 import { usePiSession } from "./use-pi-session";
 import { Markdown } from "./Markdown";
 import { applyMarkdownFormat, continueMarkdownListOnEnter, type MdFormatAction } from "./markdown-composer";
@@ -1104,7 +1106,7 @@ function SessionPanel({
     value: string;
     mode: "send" | "steer" | "followUp";
     kind: "generate" | "chat";
-    requestId?: string;
+    original?: PiPrompt;
     conflict?: boolean;
   } | null>(null);
 
@@ -1122,7 +1124,7 @@ function SessionPanel({
     value: string,
     mode: "send" | "steer" | "followUp" = "send",
     kind: "generate" | "chat" = "chat",
-    reuseRequestId?: string,
+    original?: PiPrompt,
   ) => {
     if (!value.trim() || sendingRef.current) return false;
     if (!piReady) {
@@ -1134,7 +1136,7 @@ function SessionPanel({
     try {
       // 先把手上的编辑同步到服务端，否则网关读到的还是上一版要求和事实。
       let target = revision;
-      if (onSync) {
+      if (!original && onSync) {
         const synced = await onSync();
         if (synced === null) {
           setNotice("工作稿还没同步成功，先处理保存或版本冲突，再发送。");
@@ -1144,12 +1146,11 @@ function SessionPanel({
         target = synced;
       }
       setRetry(null);
-      const res = await session.send(value, mode, {
-        revision: target,
-        workspacePaths: workspaceRefs.map((ref) => ref.path),
-        kind,
-        requestId: reuseRequestId,
-      });
+      const prompt = preparePrompt({
+        text: value, mode, sessionId: session.state?.sessionId ?? "",
+        revision: target, workspacePaths: workspaceRefs.map((ref) => ref.path), kind,
+      }, original);
+      const res = await session.send(prompt);
       if (!res.ok) {
         if (res.conflict) {
           void onRefreshRuns();
@@ -1157,7 +1158,7 @@ function SessionPanel({
           setRetry({ value, mode, kind, conflict: true });
         } else if (res.retryable) {
           setNotice(`${res.message} 可点击「原样重试」复用原请求编号，避免重复执行。`);
-          setRetry({ value, mode, kind, requestId: res.requestId });
+          setRetry({ value, mode, kind, original: prompt });
         } else {
           setNotice(res.message);
         }
@@ -2567,14 +2568,15 @@ function SessionPanel({
           const payload = retry;
           setNotice(null);
           setRetry(null);
-          void fire(payload.value, payload.mode, payload.kind, payload.requestId).then((sent) => {
-            if (sent && text === payload.value) {
+          void fire(payload.value, payload.mode, payload.kind, payload.original).then((sent) => {
+            const sameRefs = !payload.original || JSON.stringify(payload.original.workspacePaths) === JSON.stringify(workspaceRefs.map(r => r.path));
+            if (sent && text === payload.value && sameRefs) {
               clearSent();
               setPreviewMd(false);
               setJotting(false);
             }
           });
-        }}>{retry.requestId ? "原样重试" : "重新发送"}</button>}
+        }}>{retry.original ? "原样重试" : "重新发送"}</button>}
         <button type="button" aria-label="关闭提示" onClick={() => { setNotice(null); setRetry(null); }}><X size={12} /></button>
       </div>}
       </div>

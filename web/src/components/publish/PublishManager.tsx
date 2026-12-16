@@ -364,15 +364,6 @@ function PublishContent() {
   const [activeItem, setActiveItem] = useState<PublishItem | null>(null);
   const [previewItem, setPreviewItem] = useState<PublishItem | null>(null);
   const [previewMediaIndex, setPreviewMediaIndex] = useState(0);
-  const [qrState, setQrState] = useState<{ id: string; svg: string } | null>(null);
-  const [handoffAvailability, setHandoffAvailability] = useState<MobileHandoffAvailability | null>(null);
-  const [handoffSession, setHandoffSession] = useState<MobileHandoffSession | null>(null);
-  const [handoffLoading, setHandoffLoading] = useState(false);
-  const [handoffBusy, setHandoffBusy] = useState(false);
-  const [handoffError, setHandoffError] = useState<string | null>(null);
-  const [handoffNow, setHandoffNow] = useState(() => Date.now());
-  const handoffRequestId = useRef("");
-  const handoffRunning = useRef(false);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -436,191 +427,6 @@ function PublishContent() {
     });
     return () => { alive = false; };
   }, [previewId, loaded]);
-
-  const activeFinalizationId = activeItem?.finalizationId ?? null;
-  const activePublishedAt = activeItem?.publishedAt ?? null;
-  const activeIneligibleReason = activeItem ? handoffIneligibleReason(activeItem) : "";
-  const handoffState = handoffSession ? effectiveHandoffState(handoffSession, handoffNow) : null;
-  const handoffActive = Boolean(handoffSession && handoffState !== "expired" && handoffState !== "cancelled");
-
-  const generateHandoffQr = useCallback(async (finalizationId: string) => {
-    if (handoffRunning.current) return;
-    handoffRunning.current = true;
-    setHandoffBusy(true);
-    setHandoffError(null);
-    try {
-      if (!handoffRequestId.current) {
-        if (typeof crypto.randomUUID !== "function") {
-          throw new Error("请通过 HTTPS 或本机地址打开工作台后再生成二维码");
-        }
-        handoffRequestId.current = crypto.randomUUID().replaceAll("-", "");
-      }
-      const created = await creation.createMobileHandoff(finalizationId, handoffRequestId.current);
-      setHandoffSession({
-        ...created.session,
-        ticket: created.ticket,
-        launchPath: created.launchPath,
-        miniappSchemeUrl: created.miniappSchemeUrl,
-      });
-      setHandoffNow(Date.now());
-      handoffRequestId.current = "";
-    } catch (cause) {
-      setHandoffError(cause instanceof Error ? cause.message : "生成扫码发布二维码失败");
-      try {
-        const current = await creation.getMobileHandoff(finalizationId);
-        if (current.session) setHandoffSession((prev) => preserveHandoffLaunch(prev, current.session));
-      } catch {
-        /* 保留首次失败原因 */
-      }
-    } finally {
-      handoffRunning.current = false;
-      setHandoffBusy(false);
-    }
-  }, []);
-
-  const regenerateHandoffQr = useCallback(async (finalizationId: string, shouldCancel: boolean) => {
-    if (handoffRunning.current) return;
-    handoffRunning.current = true;
-    setHandoffBusy(true);
-    setHandoffError(null);
-    try {
-      if (shouldCancel) {
-        await creation.cancelMobileHandoff(finalizationId);
-      }
-      if (typeof crypto.randomUUID !== "function") {
-        throw new Error("请通过 HTTPS 或本机地址打开工作台后再生成二维码");
-      }
-      const nextRequestId = crypto.randomUUID().replaceAll("-", "");
-      handoffRequestId.current = nextRequestId;
-      const created = await creation.createMobileHandoff(finalizationId, nextRequestId);
-      setHandoffSession({
-        ...created.session,
-        ticket: created.ticket,
-        launchPath: created.launchPath,
-        miniappSchemeUrl: created.miniappSchemeUrl,
-      });
-      setHandoffNow(Date.now());
-      handoffRequestId.current = "";
-    } catch (cause) {
-      setHandoffError(cause instanceof Error ? cause.message : "重新生成二维码失败");
-      try {
-        const current = await creation.getMobileHandoff(finalizationId);
-        if (current.session) setHandoffSession((prev) => preserveHandoffLaunch(prev, current.session));
-      } catch {
-        /* 保留首次失败原因 */
-      }
-    } finally {
-      handoffRunning.current = false;
-      setHandoffBusy(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    if (!activeFinalizationId) {
-      setHandoffAvailability(null);
-      setHandoffSession(null);
-      setHandoffError(null);
-      setHandoffLoading(false);
-      handoffRequestId.current = "";
-      setQrState(null);
-      return;
-    }
-    let alive = true;
-    setHandoffLoading(true);
-    setHandoffError(null);
-    setHandoffSession(null);
-    handoffRequestId.current = "";
-    void Promise.all([
-      creation.mobileHandoffAvailability(),
-      creation.getMobileHandoff(activeFinalizationId),
-    ]).then(([avail, current]) => {
-      if (!alive) return;
-      setHandoffAvailability(avail);
-      setHandoffSession(current.session);
-      setHandoffNow(Date.now());
-      if (avail.available && !activePublishedAt && !activeIneligibleReason && !current.session) {
-        void generateHandoffQr(activeFinalizationId);
-      }
-    }).catch((cause) => {
-      if (alive) setHandoffError(cause instanceof Error ? cause.message : "读取扫码发布配置失败");
-    }).finally(() => {
-      if (alive) setHandoffLoading(false);
-    });
-    return () => {
-      alive = false;
-    };
-  }, [activeFinalizationId, activePublishedAt, activeIneligibleReason, generateHandoffQr]);
-
-  useEffect(() => {
-    if (!activeFinalizationId || !handoffActive || handoffBusy) return;
-    let stopped = false;
-    let polling = false;
-    let timer: number | undefined;
-    const poll = async () => {
-      if (stopped || document.hidden || polling) return;
-      polling = true;
-      try {
-        const res = await creation.getMobileHandoff(activeFinalizationId);
-        if (!stopped && res.session) {
-          setHandoffSession((prev) => preserveHandoffLaunch(prev, res.session));
-          setHandoffError(null);
-        }
-      } catch (cause) {
-        if (!stopped) setHandoffError(cause instanceof Error ? cause.message : "同步扫码状态失败");
-      } finally {
-        polling = false;
-        if (!stopped) {
-          setHandoffNow(Date.now());
-          if (!document.hidden) timer = window.setTimeout(() => void poll(), 2000);
-        }
-      }
-    };
-    const onVisibility = () => {
-      window.clearTimeout(timer);
-      if (!document.hidden) {
-        setHandoffNow(Date.now());
-        void poll();
-      }
-    };
-    const clock = window.setInterval(() => {
-      if (!document.hidden) setHandoffNow(Date.now());
-    }, 1000);
-    document.addEventListener("visibilitychange", onVisibility);
-    timer = window.setTimeout(() => void poll(), 2000);
-    return () => {
-      stopped = true;
-      window.clearTimeout(timer);
-      window.clearInterval(clock);
-      document.removeEventListener("visibilitychange", onVisibility);
-    };
-  }, [activeFinalizationId, handoffActive, handoffBusy]);
-
-  const qrTargetUrl = useMemo(() => {
-    if (!activeItem || handoffState !== "created") return "";
-    return validMiniappSchemeUrl(handoffSession) ?? "";
-  }, [activeItem, handoffSession, handoffState]);
-
-  useEffect(() => {
-    if (!handoffSession || !qrTargetUrl) {
-      setQrState(null);
-      return;
-    }
-    let alive = true;
-    void QRCode.toString(qrTargetUrl, {
-      type: "svg",
-      width: 220,
-      margin: 2,
-      errorCorrectionLevel: "M",
-      color: { dark: "#1f162a", light: "#ffffff" },
-    }).then((svg) => {
-      if (alive) setQrState({ id: handoffSession.id, svg });
-    }).catch(() => {
-      if (alive) setQrState(null);
-    });
-    return () => { alive = false; };
-  }, [handoffSession, qrTargetUrl]);
-
-  const qrSvg = handoffSession && qrState?.id === handoffSession.id ? qrState.svg : "";
 
   function closeQr() {
     setActiveItem(null);
@@ -1033,149 +839,323 @@ function PublishContent() {
         })()}
 
         {activeItem && (
-          <div
-            className={styles.modalBackdrop}
-            role="presentation"
-            onClick={(event) => {
-              if (event.target === event.currentTarget) closeQr();
-            }}
-          >
-            <div
-              className={`${styles.modal} ${styles.qrModal}`}
-              role="dialog"
-              aria-modal="true"
-              aria-labelledby="publish-qr-title"
-            >
-              <div className={styles.modalHead}>
-                <div>
-                  <h2 id="publish-qr-title">扫码发布到小红书</h2>
-                  <p>
-                    {handoffAvailability?.available
-                      ? "冻结稿件快照后，用小红书 App 扫码接收"
-                      : "需由运营后台完成小程序与公网 HTTPS 域名配置"}
-                  </p>
-                </div>
-                <button type="button" className={styles.closeBtn} onClick={() => closeQr()} aria-label="关闭弹窗">
-                  <X size={16} />
-                </button>
-              </div>
-
-              {(error || handoffError) && (
-                <p role="alert" className={styles.errorBanner}>{handoffError || error}</p>
-              )}
-
-              <div className={styles.qrOnlyBody}>
-                <div className={styles.handoffSteps} role="list" aria-label="手机发布步骤">
-                  {["准备内容", "手机打开", "手机核对"].map((stepLabel, stepIndex) => {
-                    const currentStep = handoffState === "editor_opened"
-                      ? 2
-                      : handoffState === "scanned" || handoffState === "claimed"
-                        ? 1
-                        : 0;
-                    return (
-                      <div
-                        key={stepLabel}
-                        role="listitem"
-                        className={styles.handoffStep}
-                        data-active={stepIndex === currentStep ? "true" : undefined}
-                        aria-current={stepIndex === currentStep ? "step" : undefined}
-                      >
-                        <span>{stepLabel}</span>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {handoffLoading ? (
-                  <div className={styles.qrLoading}>
-                    <Loader2 size={20} className={styles.spin} />
-                  </div>
-                ) : activeItem.publishedAt ? (
-                  <p className={styles.handoffHint}>
-                    该定稿已标记为「已发布」，现有一次性二维码已自动作废。如需重新扫码，请先点击下方取消已发布状态。
-                  </p>
-                ) : handoffAvailability && !handoffAvailability.available ? (
-                  <div className={styles.handoffNotice} role="status">
-                    <strong>暂未开启扫码出码</strong>
-                    <p>{handoffAvailability.reason}</p>
-                  </div>
-                ) : activeIneligibleReason ? (
-                  <div className={styles.handoffNotice} role="status">
-                    <strong>当前稿件暂不满足扫码发布条件</strong>
-                    <p>{activeIneligibleReason}</p>
-                  </div>
-                ) : (
-                  <>
-                    {handoffSession && handoffState && handoffState !== "created" && (
-                      <span className={handoffActive ? styles.handoffTagActive : styles.handoffTag}>
-                        {HANDOFF_STATE_LABELS[handoffState]}
-                      </span>
-                    )}
-
-                    {handoffState === "created" && qrTargetUrl ? (
-                      <>
-                        <div className={styles.qrFrame} aria-label="小红书发布二维码">
-                          {qrSvg ? (
-                            <div className={styles.qrSvgWrap} dangerouslySetInnerHTML={{ __html: qrSvg }} />
-                          ) : (
-                            <div className={styles.qrLoading}>
-                              <Loader2 size={20} className={styles.spin} />
-                            </div>
-                          )}
-                        </div>
-                        <p className={styles.handoffCountdown}>
-                          用小红书扫一扫 · {Math.max(0, Math.ceil((Date.parse(handoffSession!.expiresAt) - handoffNow) / 1000))} 秒后过期
-                        </p>
-                      </>
-                    ) : handoffState === "created" ? (
-                      <div className={styles.handoffNotice} role="status">
-                        <strong>二维码票据仅在首次生成时展示</strong>
-                        <p>当前存在进行中的一次性交接会话，点击下方「重新生成」即可自动作废旧票据并生成新的二维码。</p>
-                      </div>
-                    ) : null}
-
-                    <div className={styles.handoffActions}>
-                      {handoffActive ? (
-                        <button
-                          type="button"
-                          className={styles.ghostBtn}
-                          disabled={handoffBusy}
-                          onClick={() => void regenerateHandoffQr(activeItem.finalizationId, true)}
-                        >
-                          <RefreshCw size={13} className={handoffBusy ? styles.spin : undefined} aria-hidden="true" />
-                          {handoffBusy ? "重新生成中…" : "重新生成"}
-                        </button>
-                      ) : handoffAvailability?.available ? (
-                        <button
-                          type="button"
-                          className={styles.publishBtn}
-                          disabled={handoffBusy}
-                          onClick={() => void regenerateHandoffQr(activeItem.finalizationId, false)}
-                        >
-                          {handoffSession ? <RefreshCw size={14} className={handoffBusy ? styles.spin : undefined} aria-hidden="true" /> : <QrCode size={14} aria-hidden="true" />}
-                          {handoffBusy ? "生成中…" : handoffSession ? "重新生成" : "生成发布二维码"}
-                        </button>
-                      ) : null}
-                    </div>
-                  </>
-                )}
-              </div>
-
-              <div className={styles.modalFoot}>
-                <button
-                  type="button"
-                  className={activeItem.publishedAt ? styles.ghostBtn : styles.publishBtn}
-                  disabled={saving}
-                  onClick={() => void togglePublished(activeItem)}
-                >
-                  <CheckCircle2 size={14} aria-hidden="true" />
-                  {activeItem.publishedAt ? "取消已发布" : "标记为已发布"}
-                </button>
-              </div>
-            </div>
-          </div>
+          <HandoffDialog
+            key={`${activeItem.finalizationId}:${activeItem.publishedAt ?? "pending"}`}
+            activeItem={activeItem}
+            error={error}
+            saving={saving}
+            closeQr={closeQr}
+            togglePublished={togglePublished}
+          />
         )}
       </div>
     </main>
+  );
+}
+
+// A new finalization mounts an independent request, polling and QR lifecycle.
+function HandoffDialog({ activeItem, error, saving, closeQr, togglePublished }: {
+  activeItem: PublishItem;
+  error: string | null;
+  saving: boolean;
+  closeQr: () => void;
+  togglePublished: (item: PublishItem) => void;
+}) {
+  const mounted = useRef(false);
+  const [qrState, setQrState] = useState<{ id: string; svg: string } | null>(null);
+  const [handoffAvailability, setHandoffAvailability] = useState<MobileHandoffAvailability | null>(null);
+  const [handoffSession, setHandoffSession] = useState<MobileHandoffSession | null>(null);
+  const [handoffLoading, setHandoffLoading] = useState(true);
+  const [handoffBusy, setHandoffBusy] = useState(false);
+  const [handoffError, setHandoffError] = useState<string | null>(null);
+  const [handoffNow, setHandoffNow] = useState(() => Date.now());
+  const handoffRequestId = useRef("");
+  const handoffRunning = useRef(false);
+
+  const activeFinalizationId = activeItem.finalizationId;
+  const activePublishedAt = activeItem.publishedAt;
+  const activeIneligibleReason = handoffIneligibleReason(activeItem);
+  const handoffState = handoffSession ? effectiveHandoffState(handoffSession, handoffNow) : null;
+  const handoffActive = Boolean(handoffSession && handoffState !== "expired" && handoffState !== "cancelled");
+
+  const generateHandoffQr = useCallback(async (cancelPrevious = false) => {
+    if (handoffRunning.current) return;
+    handoffRunning.current = true;
+    setHandoffBusy(true);
+    setHandoffError(null);
+    try {
+      if (cancelPrevious) {
+        await creation.cancelMobileHandoff(activeFinalizationId);
+        if (!mounted.current) return;
+        setHandoffSession(null);
+        handoffRequestId.current = "";
+      }
+      if (typeof crypto.randomUUID !== "function") {
+        throw new Error("请通过 HTTPS 或本机地址打开工作台后再生成二维码");
+      }
+      handoffRequestId.current ||= crypto.randomUUID().replaceAll("-", "");
+      const created = await creation.createMobileHandoff(activeFinalizationId, handoffRequestId.current);
+      if (!mounted.current) return;
+      setHandoffSession({
+        ...created.session,
+        ticket: created.ticket,
+        launchPath: created.launchPath,
+        miniappSchemeUrl: created.miniappSchemeUrl,
+      });
+      setHandoffNow(Date.now());
+      handoffRequestId.current = "";
+    } catch (cause) {
+      if (!mounted.current) return;
+      setHandoffError(cause instanceof Error ? cause.message : "生成扫码发布二维码失败");
+      try {
+        const current = await creation.getMobileHandoff(activeFinalizationId);
+        if (mounted.current) setHandoffSession((prev) => preserveHandoffLaunch(prev, current.session));
+      } catch {
+        /* 保留首次失败原因 */
+      }
+    } finally {
+      handoffRunning.current = false;
+      if (mounted.current) setHandoffBusy(false);
+    }
+  }, [activeFinalizationId]);
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  useEffect(() => {
+    let alive = true;
+    void Promise.all([
+      creation.mobileHandoffAvailability(),
+      creation.getMobileHandoff(activeFinalizationId),
+    ]).then(([avail, current]) => {
+      if (!alive) return;
+      setHandoffAvailability(avail);
+      setHandoffSession(current.session);
+      setHandoffNow(Date.now());
+      if (avail.available && !activePublishedAt && !activeIneligibleReason && !current.session) {
+        void generateHandoffQr();
+      }
+    }).catch((cause) => {
+      if (alive) setHandoffError(cause instanceof Error ? cause.message : "读取扫码发布配置失败");
+    }).finally(() => {
+      if (alive) setHandoffLoading(false);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [activeFinalizationId, activePublishedAt, activeIneligibleReason, generateHandoffQr]);
+
+  useEffect(() => {
+    if (!activeFinalizationId || !handoffActive || handoffBusy) return;
+    let stopped = false;
+    let polling = false;
+    let timer: number | undefined;
+    const poll = async () => {
+      if (stopped || document.hidden || polling) return;
+      polling = true;
+      try {
+        const res = await creation.getMobileHandoff(activeFinalizationId);
+        if (!stopped && res.session) {
+          setHandoffSession((prev) => preserveHandoffLaunch(prev, res.session));
+          setHandoffError(null);
+        }
+      } catch (cause) {
+        if (!stopped) setHandoffError(cause instanceof Error ? cause.message : "同步扫码状态失败");
+      } finally {
+        polling = false;
+        if (!stopped) {
+          setHandoffNow(Date.now());
+          if (!document.hidden) timer = window.setTimeout(() => void poll(), 2000);
+        }
+      }
+    };
+    const onVisibility = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden) {
+        setHandoffNow(Date.now());
+        void poll();
+      }
+    };
+    const clock = window.setInterval(() => {
+      if (!document.hidden) setHandoffNow(Date.now());
+    }, 1000);
+    document.addEventListener("visibilitychange", onVisibility);
+    timer = window.setTimeout(() => void poll(), 2000);
+    return () => {
+      stopped = true;
+      window.clearTimeout(timer);
+      window.clearInterval(clock);
+      document.removeEventListener("visibilitychange", onVisibility);
+    };
+  }, [activeFinalizationId, handoffActive, handoffBusy]);
+
+  const qrTargetUrl = useMemo(() => {
+    if (handoffState !== "created") return "";
+    return validMiniappSchemeUrl(handoffSession) ?? "";
+  }, [handoffSession, handoffState]);
+
+  useEffect(() => {
+    if (!handoffSession || !qrTargetUrl) return;
+    let alive = true;
+    void QRCode.toString(qrTargetUrl, {
+      type: "svg",
+      width: 220,
+      margin: 2,
+      errorCorrectionLevel: "M",
+      color: { dark: "#1f162a", light: "#ffffff" },
+    }).then((svg) => {
+      if (alive) setQrState({ id: handoffSession.id, svg });
+    }).catch(() => {
+      if (alive) setQrState(null);
+    });
+    return () => { alive = false; };
+  }, [handoffSession, qrTargetUrl]);
+
+  const qrSvg = qrTargetUrl && handoffSession && qrState?.id === handoffSession.id ? qrState.svg : "";
+
+  return (
+    <div
+      className={styles.modalBackdrop}
+      role="presentation"
+      onClick={(event) => {
+        if (event.target === event.currentTarget) closeQr();
+      }}
+    >
+      <div
+        className={`${styles.modal} ${styles.qrModal}`}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="publish-qr-title"
+      >
+        <div className={styles.modalHead}>
+          <div>
+            <h2 id="publish-qr-title">扫码发布到小红书</h2>
+            <p>
+              {handoffAvailability?.available
+                ? "冻结稿件快照后，用小红书 App 扫码接收"
+                : "需由运营后台完成小程序与公网 HTTPS 域名配置"}
+            </p>
+          </div>
+          <button type="button" className={styles.closeBtn} onClick={() => closeQr()} aria-label="关闭弹窗">
+            <X size={16} />
+          </button>
+        </div>
+
+        {(error || handoffError) && (
+          <p role="alert" className={styles.errorBanner}>{handoffError || error}</p>
+        )}
+
+        <div className={styles.qrOnlyBody}>
+          <div className={styles.handoffSteps} role="list" aria-label="手机发布步骤">
+            {["准备内容", "手机打开", "手机核对"].map((stepLabel, stepIndex) => {
+              const currentStep = handoffState === "editor_opened"
+                ? 2
+                : handoffState === "scanned" || handoffState === "claimed"
+                  ? 1
+                  : 0;
+              return (
+                <div
+                  key={stepLabel}
+                  role="listitem"
+                  className={styles.handoffStep}
+                  data-active={stepIndex === currentStep ? "true" : undefined}
+                  aria-current={stepIndex === currentStep ? "step" : undefined}
+                >
+                  <span>{stepLabel}</span>
+                </div>
+              );
+            })}
+          </div>
+
+          {handoffLoading ? (
+            <div className={styles.qrLoading}>
+              <Loader2 size={20} className={styles.spin} />
+            </div>
+          ) : activeItem.publishedAt ? (
+            <p className={styles.handoffHint}>
+              该定稿已标记为「已发布」，现有一次性二维码已自动作废。如需重新扫码，请先点击下方取消已发布状态。
+            </p>
+          ) : handoffAvailability && !handoffAvailability.available ? (
+            <div className={styles.handoffNotice} role="status">
+              <strong>暂未开启扫码出码</strong>
+              <p>{handoffAvailability.reason}</p>
+            </div>
+          ) : activeIneligibleReason ? (
+            <div className={styles.handoffNotice} role="status">
+              <strong>当前稿件暂不满足扫码发布条件</strong>
+              <p>{activeIneligibleReason}</p>
+            </div>
+          ) : (
+            <>
+              {handoffSession && handoffState && handoffState !== "created" && (
+                <span className={handoffActive ? styles.handoffTagActive : styles.handoffTag}>
+                  {HANDOFF_STATE_LABELS[handoffState]}
+                </span>
+              )}
+
+              {handoffState === "created" && qrTargetUrl ? (
+                <>
+                  <div className={styles.qrFrame} aria-label="小红书发布二维码">
+                    {qrSvg ? (
+                      <div className={styles.qrSvgWrap} dangerouslySetInnerHTML={{ __html: qrSvg }} />
+                    ) : (
+                      <div className={styles.qrLoading}>
+                        <Loader2 size={20} className={styles.spin} />
+                      </div>
+                    )}
+                  </div>
+                  <p className={styles.handoffCountdown}>
+                    用小红书扫一扫 · {Math.max(0, Math.ceil((Date.parse(handoffSession!.expiresAt) - handoffNow) / 1000))} 秒后过期
+                  </p>
+                </>
+              ) : handoffState === "created" ? (
+                <div className={styles.handoffNotice} role="status">
+                  <strong>二维码票据仅在首次生成时展示</strong>
+                  <p>当前存在进行中的一次性交接会话，点击下方「重新生成」即可自动作废旧票据并生成新的二维码。</p>
+                </div>
+              ) : null}
+
+              <div className={styles.handoffActions}>
+                {handoffActive ? (
+                  <button
+                    type="button"
+                    className={styles.ghostBtn}
+                    disabled={handoffBusy}
+                    onClick={() => void generateHandoffQr(true)}
+                  >
+                    <RefreshCw size={13} className={handoffBusy ? styles.spin : undefined} aria-hidden="true" />
+                    {handoffBusy ? "重新生成中…" : "重新生成"}
+                  </button>
+                ) : handoffAvailability?.available ? (
+                  <button
+                    type="button"
+                    className={styles.publishBtn}
+                    disabled={handoffBusy}
+                    onClick={() => void generateHandoffQr()}
+                  >
+                    {handoffSession ? <RefreshCw size={14} className={handoffBusy ? styles.spin : undefined} aria-hidden="true" /> : <QrCode size={14} aria-hidden="true" />}
+                    {handoffBusy ? "生成中…" : handoffSession ? "重新生成" : "生成发布二维码"}
+                  </button>
+                ) : null}
+              </div>
+            </>
+          )}
+        </div>
+
+        <div className={styles.modalFoot}>
+          <button
+            type="button"
+            className={activeItem.publishedAt ? styles.ghostBtn : styles.publishBtn}
+            disabled={saving}
+            onClick={() => void togglePublished(activeItem)}
+          >
+            <CheckCircle2 size={14} aria-hidden="true" />
+            {activeItem.publishedAt ? "取消已发布" : "标记为已发布"}
+          </button>
+        </div>
+      </div>
+    </div>
   );
 }

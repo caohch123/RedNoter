@@ -1108,9 +1108,10 @@ export function registerTier1Tests(registry) {
       await page.locator('[data-entry="pi-retry"]').waitFor();
       await button("收起").waitFor();
       assertEqual(await input.inputValue(), edited, "Failure must preserve text");
-      await input.press("Control+Enter");
+      await page.locator('[data-entry="pi-retry"]').click();
       await page.waitForFunction(() => document.querySelector('[data-entry="conversation-input"]')?.value === "");
       assertEqual(prompts.length, 2, "One request per explicit send");
+      assertEqual(JSON.stringify(prompts[1]), JSON.stringify(prompts[0]), "Retry must preserve the entire request");
       assertEqual(prompts[1].text, edited, "Scratchpad must send original text");
       assertEqual(prompts[1].workspacePaths[0], "memo.txt", "Attachment lost");
       assertEqual(prompts[1].kind, "generate", "Brief should use generation safeguards");
@@ -1447,6 +1448,55 @@ export function registerTier1Tests(registry) {
       await button("载入最新稿").click();
       await dialog.waitFor({ state: "hidden" });
       assertEqual(await body.inputValue(), "另一窗口", "Conflict resolution should show latest text");
+    },
+  });
+
+  registry.add({
+    id: "T1-E8",
+    tier: 1,
+    area: "Area E: Publish & Quality",
+    title: "切换定稿后独立生成二维码，忽略上一份定稿迟到的会话",
+    features: ["F11"],
+    async fn({ newUserContext }) {
+      const { page } = await newUserContext({ viewport: VIEWPORTS.desktop });
+      const items = ["A", "B"].map(id => ({
+        finalizationId: id, draftId: id, title: id, body: "扫码测试", noteKind: "image", tags: [],
+        createdAt: new Date().toISOString(), publishedAt: null, previewUrls: ["/cover"], imageUrls: [],
+      }));
+      await page.route("**/my/finalizations?*", route => route.fulfill({
+        json: { items, total: 2, stats: { total: 2, pending: 2, published: 0 } },
+      }));
+      await page.route("**/mobile-handoff/availability", route => route.fulfill({ json: { available: true } }));
+      const pending = Promise.withResolvers();
+      const started = page.waitForRequest(req => req.url().endsWith("/A/mobile-handoff") && req.method() === "POST");
+      await page.route("**/my/finalizations/*/mobile-handoff", async route => {
+        if (route.request().method() !== "POST") return route.fulfill({ json: { session: null } });
+        const id = route.request().url().split("/").at(-2);
+        if (id === "A") {
+          await pending.promise;
+        }
+        return route.fulfill({ json: { session: {
+          id, finalizationId: id, state: id === "A" ? "scanned" : "claimed",
+          expiresAt: new Date(Date.now() + 60000).toISOString(),
+        } } });
+      });
+      await page.goto(APP_ORIGIN + "/workspace/publish");
+      const scan = page.getByRole("button", { name: "扫码发布", exact: true });
+      const modal = page.getByRole("dialog", { name: "扫码发布到小红书" });
+      try {
+        await scan.first().click();
+        await started;
+        await modal.getByRole("button", { name: "关闭弹窗" }).click();
+        await scan.nth(1).click();
+        await modal.getByText("手机已接收稿件").waitFor({ timeout: 5000 });
+        const late = page.waitForResponse(res => res.url().endsWith("/A/mobile-handoff") && res.request().method() === "POST");
+        pending.resolve();
+        await (await late).finished();
+        await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+        assert(await modal.getByText("手机已接收稿件").isVisible(), "A 的回执不能替换 B 的扫码会话");
+      } finally {
+        pending.resolve();
+      }
     },
   });
 

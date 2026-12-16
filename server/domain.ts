@@ -92,6 +92,8 @@ export const resultSchema = z.object({
     failedImages: z.number().int().nonnegative().default(0),
     markdownPath: z.string().max(260),
     piSynced: z.boolean(),
+    syncedImages: z.number().int().nonnegative().optional(),
+    piNotice: z.string().optional(),
   }).optional(),
   patch: fieldsSchema.partial().optional(),
   before: fieldsSchema.partial().optional(),

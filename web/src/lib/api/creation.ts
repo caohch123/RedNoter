@@ -144,7 +144,7 @@ export type Run = {
   status: "queued" | "submitting" | "running" | "succeeded" | "failed" | "cancelled";
   prompt: string | null;
   result: { message?: string; analysis?: { label: string; detail: string }[];
-    referenceImport?: { images: number; failedImages: number; markdownPath: string; piSynced: boolean };
+    referenceImport?: { images: number; failedImages: number; markdownPath: string; piSynced: boolean; syncedImages?: number; piNotice?: string };
     patch?: Partial<Note>;
     appliedPatch?: Partial<Note>;
     appliedBefore?: Partial<Note>;

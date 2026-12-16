@@ -6,7 +6,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import multipart from "@fastify/multipart";
 import Fastify from "fastify";
 import { z } from "zod";
-import { db } from "../server/config.js";
+import { db, env } from "../server/config.js";
 import { draftSchema } from "../server/domain.js";
 import { isTrustedExtensionOrigin, SlidingWindowLimiter } from "../server/extension-capture.js";
 import { ApiError } from "../server/http-helpers.js";
@@ -25,6 +25,7 @@ import { deleteMedia, mediaBytes, storeMedia } from "../server/media.js";
 import { piVideoApprovalId, piVideoApprovalSchema, piVideoIdentity } from "../server/pi/image-approval.js";
 import { mediaArtifact } from "../server/pi/presentation.js";
 import { createStarExtension, starSystemPrompt } from "../server/pi/star-extension.js";
+import { importReferenceToWorkspace, upsertDraftWorkspaceFile } from "../server/reference-import.js";
 import { registerMaterialRoutes } from "../server/routes/materials.js";
 import { registerTopicRoutes, saveTopicItemToMaterial } from "../server/routes/topics.js";
 import { findReferences, readAsset, readReference, sourceAvailability, SourceError } from "../server/sources.js";
@@ -105,7 +106,44 @@ describe("topics & materials library", () => {
     assert.notEqual(m1, m2);
   });
 
-  test("TopicItem -> MaterialItem -> Draft -> Media 全链路存储隔离与跨模块写入", async () => {
+  test("第二张拆图失败时保留主素材副本，重试只补缺图", async (t) => {
+    const ownerId = `split-${randomUUID()}`;
+    testOwners.push(ownerId);
+    const refs = [];
+    for (let i = 0; i < 2; i++) {
+      const objectKey = `topic-${randomUUID()}`;
+      await storeMedia(objectKey, "image/png", TINY_PNG);
+      refs.push({ objectKey, mime: "image/png", size: TINY_PNG.length });
+    }
+    const topic = await db.topicItem.create({
+      data: { ownerId, dedupKey: randomUUID(), title: "拆图", content: "两张", mediaRefs: refs },
+    });
+    const create = db.materialItem.create;
+    let failedKey = "";
+    // Prisma delegates expose methods through a Proxy, without a method descriptor.
+    t.after(() => { db.materialItem.create = create; });
+    db.materialItem.create = ((args: Parameters<typeof create>[0]) => {
+      if (args.data.dedupKey === `topic-img:${topic.id}:1`) {
+        failedKey = parseStoredMediaRefs(args.data.mediaRefs)[0].objectKey;
+        throw new Error("模拟拆图写入失败");
+      }
+      return create(args);
+    }) as typeof create;
+    await assert.rejects(saveTopicItemToMaterial(ownerId, topic.id, {}), /模拟拆图/);
+    db.materialItem.create = create;
+    const main = await db.materialItem.findFirstOrThrow({ where: { ownerId, kind: "post" } });
+    const copies = parseStoredMediaRefs(main.mediaRefs);
+    assert.equal(copies.length, 2);
+    for (const copy of copies) assert.deepEqual(await mediaBytes(copy.objectKey), TINY_PNG);
+    assert.ok(failedKey);
+    await assert.rejects(mediaBytes(failedKey));
+    const retry = await saveTopicItemToMaterial(ownerId, topic.id, {});
+    assert.equal(retry.material.id, main.id);
+    assert.equal(retry.created, false);
+    assert.equal(await db.materialItem.count({ where: { ownerId, kind: "image" } }), 2);
+  });
+
+  test("TopicItem -> MaterialItem -> Draft -> Media 全链路存储隔离与跨模块写入", async (t) => {
     const ownerA = `test-m1-a-${randomUUID()}`;
     const ownerB = `test-m1-b-${randomUUID()}`;
     testOwners.push(ownerA, ownerB);
@@ -201,10 +239,54 @@ describe("topics & materials library", () => {
     assert.ok(fromSource.imported.piPath.startsWith("materials/"));
     assert.ok(!fromSource.imported.piPath.startsWith("references/"));
 
+    const savedNote = { title: "已保存", body: "保存版", tags: [] };
+    const previousNote = { ...savedNote, body: "上一版", recordedAt: new Date().toISOString() };
+    await db.draft.update({ where: { id: fromSource.draft.id }, data: {
+      savedData: { ...fromSource.draft.data, ...savedNote }, savedAt: new Date(), previousNote,
+    } });
+    const oldToken = env.piRunnerToken;
+    env.piRunnerToken = "test-only";
+    t.after(() => { env.piRunnerToken = oldToken; });
+    let failImage = true;
+    t.mock.method(globalThis, "fetch", async (_url, init) => {
+      const file = JSON.parse(init.body).files[0];
+      return Response.json({}, { status: failImage && file.path.endsWith(".png") ? 503 : 200 });
+    });
+    const input = { materialId: matRow.id, intent: "workspace_reference" as const };
+    const partial = await importSourceIntoDraft(ownerA, fromSource.draft.id, input);
+    assert.equal(partial.syncedImages, 0);
+    assert.equal(partial.piSynced, false);
+    assert.match(partial.piNotice ?? "", /0\/1/);
+    const draft = { id: fromSource.draft.id, ownerId: ownerA, revision: fromSource.draft.revision };
+    const settings = fromSource.draft.data.settings;
+    const imageName = "xhs-ref-test-图1.png";
+    await upsertDraftWorkspaceFile(draft, imageName, "image/png", TINY_PNG, `xhs-ref/${imageName}`);
+    const referenceSettings = draftSchema.parse({ ...fromSource.draft.data, settings: { ...settings,
+      referenceMeta: {
+        platform: "xiaohongshu", noteId: "ref-test", url: "https://www.xiaohongshu.com/explore/ref-test",
+        noteType: "image", images: [{ url: "https://example.org/image.png", sig: "a".repeat(64), role: "media" }],
+      },
+    } }).settings;
+    const partialReference = await importReferenceToWorkspace(draft, referenceSettings);
+    assert.equal(partialReference.imageRefs.length, 1);
+    assert.deepEqual(partialReference.imagePaths, []);
+    assert.equal(partialReference.piSynced, false);
+    assert.match(partialReference.piNotice ?? "", /0\/1/);
+    failImage = false;
+    const completeReference = await importReferenceToWorkspace(draft, referenceSettings);
+    assert.equal(completeReference.piSynced, true);
+    assert.deepEqual(completeReference.imagePaths, [`xhs-ref/${imageName}`]);
+    const complete = await importSourceIntoDraft(ownerA, fromSource.draft.id, input);
+    assert.equal(complete.syncedImages, 1);
+    assert.equal(complete.piSynced, true);
+    assert.equal(complete.piNotice, undefined);
+
     const coverRes = await importSourceIntoDraft(ownerA, fromSource.draft.id, {
       materialId: matRow.id,
       intent: "cover_image",
     });
+    assert.deepEqual(coverRes.draft.savedNote, savedNote);
+    assert.deepEqual(coverRes.draft.previousNote, previousNote);
     assert.ok(coverRes.mediaId);
     assert.equal(coverRes.coverId, coverRes.mediaId);
     assert.ok(draftSchema.safeParse(coverRes.draft.data).success);

@@ -24,7 +24,16 @@ export type PiArtifact =
 
 export type PiHistoryPage = { sessionId: string; messageStart: number; messages: PiMessage[]; artifacts: PiArtifact[] };
 export type PiRequestStatus = "accepted" | "running" | "waiting" | "succeeded" | "failed" | "cancelled" | "rejected" | "done";
-export type PiPromptOptions = { workspace?: string[]; workspacePaths?: string[]; revision?: number; kind?: "generate" | "revise" | "analyze" | "chat"; requestId?: string };
+export type PiPrompt = {
+  text: string;
+  mode: "send" | "steer" | "followUp";
+  requestId: string;
+  sessionId: string;
+  workspace?: string[];
+  workspacePaths?: string[];
+  revision?: number;
+  kind?: "generate" | "revise" | "analyze" | "chat";
+};
 
 export type PiState = {
   sessionId: string;
@@ -166,10 +175,7 @@ export const pi = {
   history: (draftId: string, sessionId: string, before: number) =>
     request<PiHistoryPage>(`${base}/drafts/${draftId}/history?${new URLSearchParams({ sessionId, before: String(before) })}`),
   events: (draftId: string, after: number) => `${direct}/drafts/${draftId}/events?after=${after}`,
-  prompt: (draftId: string, body: {
-    text: string; mode: "send" | "steer" | "followUp"; requestId: string; sessionId?: string;
-    workspace?: string[]; workspacePaths?: string[]; revision?: number; kind?: "generate" | "revise" | "analyze" | "chat";
-  }) => request<{ queued?: boolean; mode?: string; requestId: string; refs?: unknown[]; status?: PiRequestStatus; error?: string; duplicate?: boolean }>(`${base}/drafts/${draftId}/prompt`, { method: "POST", body }),
+  prompt: (draftId: string, body: PiPrompt) => request<{ queued?: boolean; mode?: string; requestId: string; refs?: unknown[]; status?: PiRequestStatus; error?: string; duplicate?: boolean }>(`${base}/drafts/${draftId}/prompt`, { method: "POST", body }),
   stop: (draftId: string) => request<void>(`${base}/drafts/${draftId}/stop`, { method: "POST", body: {} }),
   answer: (
     draftId: string,

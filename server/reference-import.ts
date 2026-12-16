@@ -184,6 +184,20 @@ async function importSingleXhsImage(
   return { ref: saved.file, piRelPath, piSynced: saved.piSynced };
 }
 
+export function summarizeWorkspaceSync(
+  markdown: { piSynced: boolean; piNotice?: string },
+  expectedImages: number,
+  syncedImages: number,
+) {
+  const missing = expectedImages - syncedImages;
+  const piSynced = markdown.piSynced && missing === 0;
+  const notice = [
+    !markdown.piSynced && (markdown.piNotice || "助手工作区尚未同步参考文档。"),
+    missing > 0 && `助手可读取 ${syncedImages}/${expectedImages} 张图片，还有 ${missing} 张未同步，请重新导入。`,
+  ].filter(Boolean).join(" ");
+  return { piSynced, syncedImages, piNotice: notice || undefined };
+}
+
 export async function importReferenceToWorkspace(
   draft: DraftOwner,
   settings: ReferenceSettings,
@@ -194,6 +208,8 @@ export async function importReferenceToWorkspace(
   markdownRef: FileRef;
   markdownPath: string;
   failedImages: number;
+  syncedImages: number;
+  piNotice?: string;
   piSynced: boolean;
 }> {
   const images = settings.referenceMeta?.images ?? [];
@@ -219,21 +235,20 @@ export async function importReferenceToWorkspace(
 
   const importedImages = results.filter((item): item is NonNullable<typeof item> => item !== null);
   const imageRefs = importedImages.map((item) => item.ref);
-  const imagePaths = importedImages.map((item) => item.piRelPath);
+  const imagePaths = importedImages.filter((item) => item.piSynced).map((item) => item.piRelPath);
 
   const mdName = referenceMarkdownFilename(settings);
   const markdownPath = `xhs-ref/${mdName}`;
   const mdBytes = Buffer.from(buildReferenceMarkdown(settings, imagePaths, analysis), "utf8");
   const mdSaved = await upsertDraftWorkspaceFile(draft, mdName, "text/markdown", mdBytes, markdownPath);
 
-  const piSynced = mdSaved.piSynced && importedImages.every((item) => item.piSynced);
   return {
     imageRefs,
     imagePaths,
     markdownRef: mdSaved.file,
     markdownPath,
     failedImages,
-    piSynced,
+    ...summarizeWorkspaceSync(mdSaved, images.length, imagePaths.length),
   };
 }
 
@@ -290,7 +305,11 @@ export async function executeAnalyzeRun(run: {
         images: imported?.imageRefs.length ?? 0,
         failedImages: imported?.failedImages ?? 0,
         markdownPath: updatedMd?.markdownPath ?? imported?.markdownPath ?? "",
-        piSynced: Boolean(updatedMd?.piSynced ?? imported?.piSynced),
+        ...summarizeWorkspaceSync(
+          result.analysis?.length ? updatedMd ?? { piSynced: false } : imported ?? { piSynced: false },
+          input.draft.settings.referenceMeta?.images.length ?? 0,
+          imported?.syncedImages ?? 0,
+        ),
       },
     } : {}),
   };

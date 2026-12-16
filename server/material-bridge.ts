@@ -1,5 +1,5 @@
+import { draftView } from "./draft-view.js";
 import { randomUUID } from "node:crypto";
-import type { Draft } from "@prisma/client";
 import type { FastifyInstance, FastifyRequest } from "fastify";
 import { z } from "zod";
 import { db } from "./config.js";
@@ -15,7 +15,7 @@ import {
 } from "./library-media.js";
 import { deleteMedia, mediaBytes, storeMedia } from "./media.js";
 import { applyBriefDefaultsToDraft, loadUserPreferences } from "./preferences.js";
-import { upsertDraftWorkspaceFile } from "./reference-import.js";
+import { summarizeWorkspaceSync, upsertDraftWorkspaceFile } from "./reference-import.js";
 
 export const importMaterialIntentSchema = z.enum([
   "rewrite_reference",
@@ -186,23 +186,6 @@ function buildMaterialMarkdown(source: LoadedSource, imagePaths: string[]): stri
   return lines.join("\n") + "\n";
 }
 
-function draftViewFromRow(draft: Draft) {
-  const data = draftSchema.parse(draft.data);
-  const emptyWorkingData = JSON.stringify(emptyDraft);
-  const hasUnsavedChanges = draft.savedData
-    ? draft.name !== draft.savedName || JSON.stringify(data) !== JSON.stringify(draftSchema.parse(draft.savedData))
-    : Boolean(draft.name || JSON.stringify(data) !== emptyWorkingData);
-  return {
-    id: draft.id,
-    revision: draft.revision,
-    name: draft.name,
-    data,
-    updatedAt: draft.updatedAt,
-    savedAt: draft.savedAt,
-    hasUnsavedChanges,
-  };
-}
-
 export async function importSourceIntoDraft(
   ownerId: string,
   draftId: string,
@@ -228,9 +211,11 @@ export async function importSourceIntoDraft(
     throw invalid("每篇笔记最多选用 20 张配图");
   }
   const syncedImagePaths: string[] = [];
+  const expectedImages = input.intent === "rewrite_reference" || input.intent === "workspace_reference"
+    ? imageRefs.slice(0, 6) : [];
 
-  if (input.intent === "rewrite_reference" || input.intent === "workspace_reference") {
-    for (const [idx, ref] of imageRefs.slice(0, 6).entries()) {
+  if (expectedImages.length) {
+    for (const [idx, ref] of expectedImages.entries()) {
       const bytes = await mediaBytes(ref.objectKey).catch(() => null);
       if (!bytes) continue;
       const mime = detectLibraryImageMime(bytes);
@@ -246,7 +231,7 @@ export async function importSourceIntoDraft(
         bytes,
         piRelPath,
       ).catch(() => null);
-      if (savedImg) syncedImagePaths.push(piRelPath);
+      if (savedImg?.piSynced) syncedImagePaths.push(piRelPath);
     }
   }
 
@@ -356,7 +341,7 @@ export async function importSourceIntoDraft(
     updatedDraft = await db.draft.findUniqueOrThrow({ where: { id: draft.id } });
   }
 
-  const finalView = draftViewFromRow(updatedDraft);
+  const finalView = draftView(updatedDraft);
   return {
     draft: finalView,
     intent: input.intent,
@@ -364,10 +349,8 @@ export async function importSourceIntoDraft(
     coverId: finalView.data.coverId,
     imageIds: finalView.data.imageIds,
     workspaceFile: mdSaved.file,
-    syncedImages: syncedImagePaths.length,
-    piSynced: mdSaved.piSynced,
+    ...summarizeWorkspaceSync(mdSaved, expectedImages.length, syncedImagePaths.length),
     piPath: mdSaved.piPath ?? piMdPath,
-    piNotice: mdSaved.piNotice,
   };
 }
 
