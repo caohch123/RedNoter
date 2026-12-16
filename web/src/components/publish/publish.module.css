@@ -445,7 +445,8 @@
 
   .cardFooterIcons { gap: 2px; }
   .cardFooter .publishBtn { padding-inline: 6px; gap: 4px; }
-  .cardFooter .dangerConfirmBtn { padding-inline: 4px; }
+  .cardFooter .cancelConfirmBtn,
+  .cardFooter .dangerConfirmBtn { padding-inline: 6px; }
 }
 
 .iconOnlyBtn {
@@ -471,6 +472,7 @@
 }
 
 .deleteBtn,
+.cancelConfirmBtn,
 .dangerConfirmBtn,
 .closeBtn {
   display: inline-flex;
@@ -499,11 +501,31 @@
   color: var(--ink);
 }
 
+.cancelConfirmBtn {
+  height: 28px;
+  padding: 0 8px;
+  border-color: var(--line);
+  background: var(--bg-surface);
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.cancelConfirmBtn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
 .dangerConfirmBtn {
+  height: 28px;
+  padding: 0 8px;
   border-color: var(--danger-border);
   background: var(--danger-soft);
   color: var(--danger);
+  font-size: 12px;
   font-weight: 600;
+  white-space: nowrap;
 }
 
 /* 骨架屏 & 空态 */

@@ -540,7 +540,11 @@
   }
 
   .brandText,
-  .draftsSection {
+  .draftsSection,
+  .footerUtilBtn > span,
+  .userMeta,
+  .userGear,
+  .logoutBtn {
     animation: none;
   }
 }
@@ -1073,6 +1077,8 @@
   display: grid;
   gap: 4px;
   width: 100%;
+  min-width: 0;
+  overflow: hidden;
   padding-top: 8px;
 }
 
@@ -1081,6 +1087,7 @@
   align-items: center;
   gap: 9px;
   width: 100%;
+  min-width: 0;
   height: 32px;
   padding: 0 10px;
   border-radius: 7px;
@@ -1090,8 +1097,22 @@
   font-size: 12.5px;
   font-weight: 500;
   text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
   transition: background-color 130ms ease, color 130ms ease;
+}
+
+.footerUtilBtn svg {
+  flex-shrink: 0;
+}
+
+.footerUtilBtn > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  animation: sidebarReveal 240ms ease 90ms both;
 }
 
 .footerUtilBtn:hover {
@@ -1110,6 +1131,8 @@
   display: flex;
   align-items: center;
   gap: 4px;
+  min-width: 0;
+  overflow: hidden;
   margin-top: 2px;
 }
 
@@ -1129,6 +1152,8 @@
   background: transparent;
   color: var(--ink);
   text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
   cursor: pointer;
   transition: background-color 130ms ease;
 }
@@ -1159,6 +1184,8 @@
   flex: 1 1 auto;
   min-width: 0;
   display: grid;
+  overflow: hidden;
+  animation: sidebarReveal 240ms ease 90ms both;
 }
 
 .userMeta strong {
@@ -1173,11 +1200,15 @@
 .userMeta small {
   font-size: 10.5px;
   color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .userGear {
   color: var(--muted);
   flex-shrink: 0;
+  animation: sidebarReveal 240ms ease 90ms both;
 }
 
 .userSkeleton {
@@ -1198,6 +1229,7 @@
   color: var(--muted);
   cursor: pointer;
   flex-shrink: 0;
+  animation: sidebarReveal 240ms ease 90ms both;
   transition: background-color 130ms ease, color 130ms ease;
 }
 

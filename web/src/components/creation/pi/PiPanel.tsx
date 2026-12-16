@@ -53,15 +53,60 @@ const toolLabels: Record<string, string> = {
 const isImagePath = (filePath: string) => /\.(png|jpe?g|webp|gif|bmp|avif)$/i.test(filePath);
 const isVideoPath = (filePath: string) => /\.(mp4|webm|mov)$/i.test(filePath);
 
-const THINKING_META: Record<string, { label: string; short: string; desc: string }> = {
-  off: { label: "关闭思考", short: "关闭思考", desc: "直接快速出稿，响应最快" },
-  minimal: { label: "极轻思考", short: "极轻思考", desc: "极少量推理，兼顾速度" },
-  low: { label: "轻量思考", short: "轻量思考", desc: "简短构思后出稿" },
-  medium: { label: "均衡思考", short: "均衡思考", desc: "适度推敲结构与表达" },
-  high: { label: "深度思考", short: "深度思考", desc: "充分分析卖点与结构" },
-  xhigh: { label: "超深思考", short: "超深思考", desc: "高强度长程推演" },
-  max: { label: "极致思考", short: "极致思考", desc: "最大推理深度，质量优先" },
+type ThinkingOption = {
+  key: "low" | "medium" | "high" | "max";
+  value: string;
+  label: string;
+  desc: string;
 };
+
+const THINKING_TIER_DESC: Record<ThinkingOption["key"], string> = {
+  low: "简短构思后出稿",
+  medium: "适度推敲结构与表达",
+  high: "充分分析卖点与结构",
+  max: "最大推理深度，质量优先",
+};
+
+function buildThinkingOptions(rawLevels: string[]): ThinkingOption[] {
+  if (rawLevels.includes("medium") && (rawLevels.includes("xhigh") || rawLevels.includes("max"))) {
+    const maxValue = rawLevels.includes("max") ? "max" : "xhigh";
+    const lowValue = rawLevels.includes("low") ? "low" : rawLevels[0] ?? "off";
+    return [
+      { key: "low", value: lowValue, label: "low", desc: THINKING_TIER_DESC.low },
+      { key: "medium", value: "medium", label: "medium", desc: THINKING_TIER_DESC.medium },
+      { key: "high", value: "high", label: "high", desc: THINKING_TIER_DESC.high },
+      { key: "max", value: maxValue, label: "max", desc: THINKING_TIER_DESC.max },
+    ];
+  }
+  if (rawLevels.length >= 4) {
+    const tail = rawLevels.slice(-4);
+    const keys: ThinkingOption["key"][] = ["low", "medium", "high", "max"];
+    return keys.map((key, idx) => ({
+      key,
+      value: tail[idx],
+      label: key,
+      desc: THINKING_TIER_DESC[key],
+    }));
+  }
+  if (rawLevels.length === 3) {
+    const keys: ThinkingOption["key"][] =
+      rawLevels.includes("max") || rawLevels.includes("xhigh")
+        ? ["low", "high", "max"]
+        : ["low", "medium", "high"];
+    return keys.map((key, idx) => ({
+      key,
+      value: rawLevels[idx],
+      label: key,
+      desc: THINKING_TIER_DESC[key],
+    }));
+  }
+  return [
+    { key: "low", value: rawLevels[0] ?? "off", label: "low", desc: "直接快速出稿，响应最快" },
+    ...(rawLevels.length > 1
+      ? [{ key: "high" as const, value: rawLevels[rawLevels.length - 1], label: "high", desc: THINKING_TIER_DESC.high }]
+      : []),
+  ];
+}
 
 const textOf = (message: PiMessage) => {
   const content = (message as { content?: unknown }).content;
@@ -1548,10 +1593,11 @@ function SessionPanel({
     ? session.state.availableThinkingLevels
     : session.state?.model?.reasoning ? ["off", "high"] : ["off"];
   const supportsThinking = availableLevels.length > 1 || (availableLevels.length === 1 && availableLevels[0] !== "off");
-  const currentThinking = availableLevels.includes(session.state?.thinkingLevel ?? "")
-    ? (session.state?.thinkingLevel ?? availableLevels[0])
-    : availableLevels[0];
-  const thinkingActive = currentThinking !== "off";
+  const thinkingOptions = buildThinkingOptions(availableLevels);
+  const rawThinking = session.state?.thinkingLevel ?? availableLevels[0];
+  const activeThinking = thinkingOptions.find((opt) => opt.value === rawThinking) ?? thinkingOptions[0];
+  const currentThinking = activeThinking?.value ?? rawThinking;
+  const thinkingActive = rawThinking !== "off";
 
   const toggleDir = (path: string) => {
     setExpandedDirs((current) => {
@@ -2177,36 +2223,35 @@ function SessionPanel({
                 aria-expanded={thinkingMenuOpen}
                 aria-pressed={thinkingActive}
                 disabled={busy || session.status !== "ready" || !supportsThinking}
-                title={supportsThinking ? `当前思考档位：${THINKING_META[currentThinking]?.label ?? currentThinking}` : "当前模型不支持调整思考档位"}
+                title={supportsThinking ? `当前思考档位：${activeThinking?.label ?? currentThinking}` : "当前模型不支持调整思考档位"}
                 onClick={() => {
                   setModelMenuOpen(false);
                   setThinkingMenuOpen((open) => !open);
                 }}
               >
                 <ThinkingPrismIcon size={16} active={thinkingActive} className={styles.thinkingPrismIcon} />
-                <span className={styles.composerModeLabel}>{supportsThinking ? (THINKING_META[currentThinking]?.short ?? currentThinking) : "不支持思考"}</span>
+                <span className={styles.composerModeLabel}>{supportsThinking ? (activeThinking?.label ?? currentThinking) : "不支持思考"}</span>
                 {supportsThinking && <ChevronDown size={12} className={styles.composerModeChevron} aria-hidden="true" />}
               </button>
               {thinkingMenuOpen && supportsThinking && (
                 <div className={styles.thinkingMenu} role="menu" aria-label="选择思考档位">
-                  {availableLevels.map((level) => {
-                    const meta = THINKING_META[level] ?? { label: level, short: level, desc: "" };
-                    const checked = level === currentThinking;
+                  {thinkingOptions.map((option) => {
+                    const checked = option.key === activeThinking?.key;
                     return (
                       <button
-                        key={level}
+                        key={option.key}
                         type="button"
                         role="menuitemradio"
                         aria-checked={checked}
                         className={styles.thinkingMenuItem}
                         onClick={() => {
                           setThinkingMenuOpen(false);
-                          if (level !== currentThinking) void session.setThinking(level);
+                          if (option.value !== rawThinking) void session.setThinking(option.value);
                         }}
                       >
                         <div className={styles.thinkingMenuText}>
-                          <strong>{meta.label}</strong>
-                          {meta.desc && <small>{meta.desc}</small>}
+                          <strong>{option.label}</strong>
+                          {option.desc && <small>{option.desc}</small>}
                         </div>
                         {checked && <Check size={13} aria-hidden="true" />}
                       </button>

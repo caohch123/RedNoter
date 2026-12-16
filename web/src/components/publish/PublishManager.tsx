@@ -418,6 +418,15 @@ function PublishContent() {
   }, [load, query]);
 
   useEffect(() => {
+    if (!confirmDeleteId || deletingId) return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setConfirmDeleteId(null);
+    };
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [confirmDeleteId, deletingId]);
+
+  useEffect(() => {
     if (!previewId || !loaded) return;
     let alive = true;
     void creation.finalization(previewId).then(item => {
@@ -851,14 +860,24 @@ function PublishContent() {
                         {exporting === item.finalizationId ? <Loader2 size={14} /> : <Download size={14} />}
                       </button>
                       {confirmDeleteId === item.finalizationId ? (
-                        <button
-                          type="button"
-                          className={styles.dangerConfirmBtn}
-                          disabled={deletingId === item.finalizationId}
-                          onClick={() => void handleDelete(item.finalizationId)}
-                        >
-                          {deletingId === item.finalizationId ? "…" : "确认"}
-                        </button>
+                        <>
+                          <button
+                            type="button"
+                            className={styles.cancelConfirmBtn}
+                            disabled={deletingId === item.finalizationId}
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            取消
+                          </button>
+                          <button
+                            type="button"
+                            className={styles.dangerConfirmBtn}
+                            disabled={deletingId === item.finalizationId}
+                            onClick={() => void handleDelete(item.finalizationId)}
+                          >
+                            {deletingId === item.finalizationId ? "…" : "确认"}
+                          </button>
+                        </>
                       ) : (
                         <button
                           type="button"

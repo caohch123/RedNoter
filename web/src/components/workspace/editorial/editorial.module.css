@@ -712,7 +712,7 @@ button.hashtag:hover {
   color: var(--ink);
   font-family: var(--font-sans);
   font-size: 13px;
-  line-height: 1;
+  line-height: 1.4;
   outline: none;
   cursor: pointer;
   transition: border-color 130ms ease, box-shadow 130ms ease;
@@ -838,6 +838,22 @@ button.hashtag:hover {
   box-shadow: var(--shadow-float);
   display: grid;
   gap: 2px;
+}
+
+.selectTriggerFull {
+  width: 100%;
+  justify-content: space-between;
+  text-align: left;
+  font-weight: 450;
+}
+
+.selectMenuPortal {
+  position: fixed;
+  top: auto;
+  right: auto;
+  left: auto;
+  min-width: 0;
+  z-index: 220;
 }
 
 .dropdownMenuRight {
