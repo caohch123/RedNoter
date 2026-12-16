@@ -244,7 +244,7 @@ function getBeijingGreeting(now = new Date()): string {
   if (hour >= 5 && hour < 12) return "Good morning, welcome to StarPick!";
   if (hour >= 12 && hour < 14) return "Good noon, welcome to StarPick!";
   if (hour >= 14 && hour < 18) return "Good afternoon, welcome to StarPick!";
-  return "Good night, welcome to StarPick!";
+  return "Good evening, welcome to StarPick!";
 }
 
 function WelcomeGreeting() {
