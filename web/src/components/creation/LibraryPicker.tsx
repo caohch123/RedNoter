@@ -7,8 +7,6 @@ import {
   EditorialButton,
   EditorialEmptyState,
   EditorialModal,
-  EditorialSelect,
-  EditorialTag,
 } from "@/components/workspace/editorial";
 import {
   libraryError,
@@ -18,7 +16,6 @@ import {
   useLibraryQuery,
 } from "@/components/workspace/editorial/LibraryWorkspace";
 import { creation, type ImportMaterialInput, type ImportMaterialIntent, type Reference } from "@/lib/api/creation";
-import { cleanNoteText, materialLabels } from "@/lib/library-labels";
 
 type CachedPage = { items: Reference[]; nextCursor: string | null };
 
@@ -67,23 +64,26 @@ function useThumbnailQueue(items: Reference[]) {
   return list;
 }
 
+function isMediaReference(entry: Reference): boolean {
+  return (entry.kind === "image" || entry.kind === "video") && Boolean(entry.coverUrl || entry.videoUrl);
+}
+
 export function LibraryPicker({
   onClose,
   onImport,
-  hasReference,
   initial,
 }: {
   onClose: () => void;
   onImport: (input: ImportMaterialInput) => Promise<void>;
-  hasReference: boolean;
+  hasReference?: boolean;
   initial?: { reference: Reference; intent: ImportMaterialIntent };
 }) {
   const [query, setQuery] = useState(initial?.reference.title ?? "");
   const [selectedItems, setSelectedItems] = useState<Reference[]>(
-    initial?.reference ? [initial.reference] : [],
+    initial?.reference && isMediaReference(initial.reference) ? [initial.reference] : [],
   );
   const [intent, setIntent] = useState<ImportMaterialIntent>(
-    initial?.intent ?? "workspace_reference",
+    initial?.intent ?? "gallery_image",
   );
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -100,7 +100,7 @@ export function LibraryPicker({
 
   const fetchList = useCallback(async (targetQuery: string, cursor?: string) => {
     const id = ++requestIdRef.current;
-    const cacheKey = `materials:${targetQuery}`;
+    const cacheKey = `media:${targetQuery}`;
     const hasSeeded = Boolean(cacheRef.current[cacheKey]);
     if (cursor) {
       setLoadingMore(true);
@@ -109,16 +109,17 @@ export function LibraryPicker({
     }
     setListError("");
     try {
-      const page = await creation.references(targetQuery, cursor, "materials");
+      const page = await creation.references(targetQuery, cursor, "media");
       if (id !== requestIdRef.current) return;
+      const incoming = page.items.filter(isMediaReference);
       const mergedItems = cursor
         ? [
             ...(cacheRef.current[cacheKey]?.items ?? []),
-            ...page.items.filter(
+            ...incoming.filter(
               (item) => !(cacheRef.current[cacheKey]?.items ?? []).some((row) => row.id === item.id),
             ),
           ]
-        : page.items;
+        : incoming;
       const nextPage = { items: mergedItems, nextCursor: page.nextCursor };
       cacheRef.current[cacheKey] = nextPage;
       setItems(nextPage.items);
@@ -136,7 +137,7 @@ export function LibraryPicker({
   }, []);
 
   useEffect(() => {
-    const cacheKey = `materials:${searchQuery}`;
+    const cacheKey = `media:${searchQuery}`;
     const cached = cacheRef.current[cacheKey];
     if (cached) {
       setItems(cached.items);
@@ -165,16 +166,14 @@ export function LibraryPicker({
 
   const isSingle = selectedItems.length === 1;
   const allHaveImage = selectedItems.length > 0 && selectedItems.every((item) => Boolean(item.coverUrl));
-  const options = [
+  const options: Array<{ value: ImportMaterialIntent; label: string }> = [
+    ...(allHaveImage ? [{ value: "gallery_image" as const, label: "加入配图" }] : []),
+    ...(isSingle && allHaveImage ? [{ value: "cover_image" as const, label: "设为封面" }] : []),
     { value: "workspace_reference", label: "加入助手工作区" },
-    ...(isSingle ? [{ value: "rewrite_reference", label: "设为仿写参考" }] : []),
-    { value: "original_facts", label: "追加到原创事实" },
-    ...(isSingle && allHaveImage ? [{ value: "cover_image", label: "设为封面" }] : []),
-    ...(allHaveImage ? [{ value: "gallery_image", label: "加入配图" }] : []),
   ];
   const activeIntent = options.some((option) => option.value === intent)
     ? intent
-    : "workspace_reference";
+    : (options[0]?.value ?? "workspace_reference");
 
   async function submit() {
     if (!selectedItems.length || busy) return;
@@ -185,7 +184,6 @@ export function LibraryPicker({
         await onImport({
           ...(item.origin === "topic" ? { topicItemId: item.id } : { materialId: item.id }),
           intent: activeIntent,
-          appendFacts: activeIntent === "original_facts",
         });
       }
       onClose();
@@ -247,8 +245,8 @@ export function LibraryPicker({
           {resolved && !items.length && !loading && !listError && (
             <EditorialEmptyState
               compact
-              title="没有匹配的素材"
-              description="试试不同关键词，或先到素材库收录内容。"
+              title="没有匹配的图片或视频素材"
+              description="试试不同关键词，或先到素材库上传图片与视频。"
               action={<LibraryLink href="/workspace/assets">打开素材库</LibraryLink>}
             />
           )}
@@ -256,62 +254,49 @@ export function LibraryPicker({
             <div ref={list} key={searchQuery} className={styles.pickerMasonry} aria-busy={loading || loadingMore}>
               {items.map((entry) => {
                 const checked = selectedItems.some((item) => item.id === entry.id);
-                const isVisual = (entry.kind === "image" || entry.kind === "video") && Boolean(entry.coverUrl);
-                const cleanedBody = entry.body ? cleanNoteText(entry.body) : "";
-                const kindLabel = materialLabels[entry.kind as keyof typeof materialLabels] ?? "文案";
                 return (
                   <article
                     key={entry.id}
                     className={styles.pickerCard}
                     data-selected={checked || undefined}
                   >
-                    {isVisual && entry.coverUrl ? (
-                      <button
-                        type="button"
-                        className={styles.pickerCardTrigger}
-                        aria-pressed={checked}
-                        aria-label={entry.title}
-                        onClick={() => toggleSelect(entry)}
-                      >
-                        <div className={styles.pickerCardMedia}>
-                          {/* Queue assigns src only when visible and the previous thumbnail has finished. */}
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <button
+                      type="button"
+                      className={styles.pickerCardTrigger}
+                      aria-pressed={checked}
+                      aria-label={entry.title}
+                      onClick={() => toggleSelect(entry)}
+                    >
+                      <div className={styles.pickerCardMedia}>
+                        {entry.coverUrl ? (
+                          // Queue assigns src only when visible and the previous thumbnail has finished.
+                          // eslint-disable-next-line @next/next/no-img-element
                           <img
                             key={entry.coverUrl}
                             className={styles.pickerCardImg}
                             data-thumbnail={entry.coverUrl}
                             alt={entry.title}
                           />
-                          {entry.kind === "video" && <span className={styles.pickerVideoBadge}>视频</span>}
-                          <span
-                            className={`${styles.pickerCheck} ${styles.pickerCheckFloat}`}
-                            data-checked={checked || undefined}
-                            aria-hidden="true"
-                          >
-                            {checked && <Check size={12} strokeWidth={2.6} />}
-                          </span>
-                        </div>
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className={styles.pickerCardTrigger}
-                        aria-pressed={checked}
-                        onClick={() => toggleSelect(entry)}
-                      >
-                        <div className={styles.pickerCardText}>
-                          <div className={styles.pickerCardHead}>
-                            <span className={styles.pickerCardEyebrow}>{kindLabel}</span>
-                            <span className={styles.pickerCheck} data-checked={checked || undefined} aria-hidden="true">
-                              {checked && <Check size={12} strokeWidth={2.6} />}
-                            </span>
-                          </div>
-                          <span className={styles.pickerCardTitle}>{entry.title}</span>
-                          {cleanedBody && <span className={styles.pickerCardExcerpt}>{cleanedBody}</span>}
-                          {entry.author && <span className={styles.pickerCardMeta}>{entry.author}</span>}
-                        </div>
-                      </button>
-                    )}
+                        ) : (
+                          <video
+                            key={entry.videoUrl ?? entry.id}
+                            src={entry.videoUrl ?? undefined}
+                            muted
+                            playsInline
+                            preload="metadata"
+                            className={styles.pickerCardVideo}
+                          />
+                        )}
+                        {entry.kind === "video" && <span className={styles.pickerVideoBadge}>视频</span>}
+                        <span
+                          className={`${styles.pickerCheck} ${styles.pickerCheckFloat}`}
+                          data-checked={checked || undefined}
+                          aria-hidden="true"
+                        >
+                          {checked && <Check size={12} strokeWidth={2.6} />}
+                        </span>
+                      </div>
+                    </button>
                   </article>
                 );
               })}
@@ -328,26 +313,25 @@ export function LibraryPicker({
 
         {selectedItems.length > 0 && (
           <div className={styles.pickerSelection}>
-            <div className={styles.tags}>
-              {selectedItems.map((item) => (
-                <EditorialTag
-                  key={item.id}
-                  label={item.title}
-                  removeLabel={`取消选择 ${item.title}`}
-                  onRemove={() => toggleSelect(item)}
-                />
-              ))}
+            <span className={styles.pickerIntentLabel}>引用方式</span>
+            <div className={styles.pickerIntentGroup} role="radiogroup" aria-label="引用方式">
+              {options.map((option) => {
+                const active = activeIntent === option.value;
+                return (
+                  <button
+                    key={option.value}
+                    type="button"
+                    role="radio"
+                    aria-checked={active}
+                    disabled={busy}
+                    className={styles.pickerIntentPill}
+                    onClick={() => setIntent(option.value)}
+                  >
+                    {option.label}
+                  </button>
+                );
+              })}
             </div>
-            <EditorialSelect
-              label="引用方式"
-              value={activeIntent}
-              options={options}
-              disabled={busy}
-              onChange={(event) => setIntent(event.target.value as ImportMaterialIntent)}
-            />
-            {activeIntent === "rewrite_reference" && hasReference && (
-              <p className={styles.explanation}>使用这个素材后，当前 Brief 的仿写参考会被替换。</p>
-            )}
           </div>
         )}
         {error && <EditorialAlert tone="danger" message={error} />}

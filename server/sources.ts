@@ -20,6 +20,7 @@ export const referenceSchema = z.object({
   author: z.string().optional(),
   likes: z.number().int().nullable().optional(),
   coverUrl: z.string().nullable().optional(),
+  videoUrl: z.string().nullable().optional(),
   meta: referenceMetaSchema.nullable().optional(),
   createdAt: z.string().optional(),
 });
@@ -86,6 +87,38 @@ function buildTopicReferenceMeta(topic: {
   return parsed.success ? parsed.data : null;
 }
 
+function formatMaterialReference(material: {
+  id: string;
+  title: string;
+  content: string;
+  summary: string;
+  tags: string[];
+  sourceUrl: string | null;
+  kind: string;
+  author: string;
+  likes: number;
+  mediaRefs: unknown;
+  createdAt: Date;
+}): ReferenceItem {
+  const refs = parseStoredMediaRefs(material.mediaRefs);
+  const imageIndex = refs.findIndex((ref) => ref.mime.startsWith("image/"));
+  const videoIndex = refs.findIndex((ref) => ref.mime.startsWith("video/"));
+  return {
+    id: material.id,
+    title: truncateCodePoints(material.title, 200),
+    body: truncateCodePoints(cleanPostContent(material.content || material.summary || material.title), 8000),
+    tags: normalizeLibraryTags(material.tags, 10, 30),
+    source: safeUrl(material.sourceUrl),
+    origin: "material" as const,
+    kind: material.kind,
+    author: material.author,
+    likes: material.likes,
+    coverUrl: imageIndex >= 0 ? `/api/v1/creation/materials/${material.id}/media/${imageIndex}` : null,
+    videoUrl: videoIndex >= 0 ? `/api/v1/creation/materials/${material.id}/media/${videoIndex}` : null,
+    createdAt: material.createdAt.toISOString(),
+  };
+}
+
 export async function readReference(id: string, ownerId?: string): Promise<ReferenceItem> {
   if (ownerId && UUID_RE.test(id)) {
     const topic = await db.topicItem.findFirst({ where: { id, ownerId } });
@@ -109,20 +142,7 @@ export async function readReference(id: string, ownerId?: string): Promise<Refer
 
     const material = await db.materialItem.findFirst({ where: { id, ownerId } });
     if (material) {
-      const imageIndex = parseStoredMediaRefs(material.mediaRefs).findIndex((ref) => ref.mime.startsWith("image/"));
-      return {
-        id: material.id,
-        title: truncateCodePoints(material.title, 200),
-        body: truncateCodePoints(cleanPostContent(material.content || material.summary || material.title), 8000),
-        tags: normalizeLibraryTags(material.tags, 10, 30),
-        source: safeUrl(material.sourceUrl),
-        origin: "material",
-        kind: material.kind,
-        author: material.author,
-        likes: material.likes,
-        coverUrl: imageIndex >= 0 ? `/api/v1/creation/materials/${material.id}/media/${imageIndex}` : null,
-        createdAt: material.createdAt.toISOString(),
-      };
+      return formatMaterialReference(material);
     }
   }
 
@@ -130,7 +150,7 @@ export async function readReference(id: string, ownerId?: string): Promise<Refer
 }
 
 export async function findReferences(
-  query: { q?: string; keyword?: string; cursor?: string; source?: "all" | "topics" | "materials" },
+  query: { q?: string; keyword?: string; cursor?: string; source?: "all" | "topics" | "materials" | "media" },
   ownerId: string,
 ): Promise<{ items: ReferenceItem[]; nextCursor: string | null }> {
   const rawQuery = (query.q ?? query.keyword ?? "").trim();
@@ -160,11 +180,11 @@ export async function findReferences(
         take: fetchTake,
       })
       : Promise.resolve([]),
-    source === "all" || source === "materials"
+    source === "all" || source === "materials" || source === "media"
       ? db.materialItem.findMany({
         where: {
           ownerId,
-          kind: { in: ["post", "title", "body", "selling_point", "image"] },
+          kind: { in: source === "media" ? ["image", "video"] : ["post", "title", "body", "selling_point", "image"] },
           ...(term ? {
             OR: [
               { title: { contains: term, mode: "insensitive" } },
@@ -202,25 +222,10 @@ export async function findReferences(
         },
       };
     }),
-    ...materialRows.map((material) => {
-      const imageIndex = parseStoredMediaRefs(material.mediaRefs).findIndex((ref) => ref.mime.startsWith("image/"));
-      return {
-        sortTime: material.updatedAt.getTime(),
-        item: {
-          id: material.id,
-          title: truncateCodePoints(material.title, 200),
-          body: truncateCodePoints(cleanPostContent(material.content || material.summary || material.title), 8000),
-          tags: normalizeLibraryTags(material.tags, 10, 30),
-          source: safeUrl(material.sourceUrl),
-          origin: "material" as const,
-          kind: material.kind,
-          author: material.author,
-          likes: material.likes,
-          coverUrl: imageIndex >= 0 ? `/api/v1/creation/materials/${material.id}/media/${imageIndex}` : null,
-          createdAt: material.createdAt.toISOString(),
-        },
-      };
-    }),
+    ...materialRows.map((material) => ({
+      sortTime: material.updatedAt.getTime(),
+      item: formatMaterialReference(material),
+    })),
   ];
 
   combined.sort((a, b) => b.sortTime - a.sortTime);

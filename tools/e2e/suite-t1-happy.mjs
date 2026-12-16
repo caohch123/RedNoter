@@ -1123,18 +1123,24 @@ export function registerTier1Tests(registry) {
     id: "T1-D5",
     tier: 1,
     area: "Area D: Creation Bridge",
-    title: "Inline Resource Picker Modal inside Brief and PiPanel composer searches & inserts Materials/Topics",
+    title: "Inline Resource Picker Modal inside Brief and PiPanel composer searches & inserts media materials",
     features: ["F10"],
     async fn({ newUserContext }) {
       const { page, user } = await newUserContext({ viewport: VIEWPORTS.desktop });
       const guards = attachRuntimeGuards(page);
       const tag = randomUUID().slice(0, 4);
 
-      const matRes = await apiJson(user, "/api/v1/creation/materials", {
+      const copyRes = await apiJson(user, "/api/v1/creation/materials", {
         method: "POST",
-        body: { kind: "selling_point", title: `选择器素材_${tag}`, content: `选择器正文_${tag}` },
+        body: { kind: "selling_point", title: `不应出现的文案_${tag}`, content: `选择器正文_${tag}` },
       });
-      assert(matRes.ok, `POST /materials failed: ${matRes.status}`);
+      assert(copyRes.ok, `POST /materials failed: ${copyRes.status}`);
+
+      const form = new FormData();
+      form.append("file", new Blob([createPngBuffer({ width: 96, height: 128, rgb: [176, 42, 74] })], { type: "image/png" }), `选择器配图_${tag}.png`);
+      form.append("title", `选择器配图_${tag}`);
+      const imgRes = await apiJson(user, "/api/v1/creation/materials/upload", { method: "POST", body: form });
+      assert(imgRes.ok, `POST /materials/upload failed: ${imgRes.status}`);
 
       await gotoWorkspace(page, "/workspace/create");
       await waitForCreateReady(page);
@@ -1142,7 +1148,7 @@ export function registerTier1Tests(registry) {
       // Open Resource Picker from PiPanel or Brief
       await clickFirstVisible(
         [
-          page.getByRole("button", { name: /引用素材|插入素材|从素材库选取|挑选素材|素材与话题/ }),
+          page.getByRole("button", { name: /引用素材|插入素材|从素材库选取|挑选素材/ }),
         ],
         "Inline Resource Picker trigger",
       );
@@ -1151,9 +1157,13 @@ export function registerTier1Tests(registry) {
       await pickerDialog.waitFor({ state: "visible", timeout: 8_000 });
       const searchInput = pickerDialog.getByRole("searchbox").or(pickerDialog.locator("input")).first();
       await searchInput.fill(tag);
-      await waitFor(async () => (await pickerDialog.innerText()).includes(`选择器素材_${tag}`), 8_000);
 
-      await pickerDialog.getByText(`选择器素材_${tag}`).first().click();
+      const mediaCard = pickerDialog.getByRole("button", { name: `选择器配图_${tag}` });
+      await mediaCard.waitFor({ state: "visible", timeout: 8_000 });
+      assert(!(await pickerDialog.innerText()).includes(`不应出现的文案_${tag}`), "Copy material must be excluded from LibraryPicker");
+
+      await mediaCard.click();
+      await pickerDialog.getByRole("radio", { name: "加入助手工作区", exact: true }).click();
       await confirmLinkedImport(page);
       await page.getByText("素材已引用到当前工作稿和助手工作区。", { exact: true }).waitFor({ state: "visible" });
       guards.assertNoRuntimeErrors("T1-D5");

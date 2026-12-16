@@ -310,7 +310,7 @@ api.get(`${prefix}/sources/references`, async (req) => {
     q: z.string().max(200).optional(),
     keyword: z.string().max(200).optional(),
     cursor: z.string().max(200).optional(),
-    source: z.enum(["all", "topics", "materials"]).optional(),
+    source: z.enum(["all", "topics", "materials", "media"]).optional(),
   }).parse(req.query);
   return findReferences(query, ownerId);
 });

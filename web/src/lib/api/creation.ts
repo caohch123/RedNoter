@@ -96,6 +96,7 @@ export type Reference = {
   author?: string;
   likes?: number | null;
   coverUrl?: string | null;
+  videoUrl?: string | null;
   meta?: ReferenceMeta | null;
   createdAt?: string;
 };
@@ -179,7 +180,7 @@ export const active = (run: Pick<Run, "archived" | "status">) =>
   !run.archived && ["queued", "submitting", "running"].includes(run.status);
 export const creation = {
   config: () => request<CreationConfig>(`${base}/config`),
-  references: (keyword?: string, cursor?: string, source?: "all" | "topics" | "materials") => {
+  references: (keyword?: string, cursor?: string, source?: "all" | "topics" | "materials" | "media") => {
     const params = new URLSearchParams();
     if (keyword) params.set("keyword", keyword);
     if (cursor) params.set("cursor", cursor);

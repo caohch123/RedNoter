@@ -178,6 +178,7 @@ export function registerTier4Tests(registry) {
         },
       });
       assert(spRes.ok, `Create selling point failed: ${spRes.status}`);
+      const spId = spRes.data?.item?.id ?? spRes.data?.material?.id ?? spRes.data?.id;
 
       const titleMatRes = await apiJson(user, "/api/v1/creation/materials", {
         method: "POST",
@@ -194,16 +195,18 @@ export function registerTier4Tests(registry) {
       await gotoWorkspace(page, "/workspace/assets");
       await waitFor(async () => (await page.locator("main").innerText()).includes(`透气面料_${tag}`), 10_000);
 
-      // 从工作台的素材选择器将卖点加入原创事实。
-      await gotoWorkspace(page, "/workspace/create");
+      // 通过结构化参数将卖点加入原创事实，并在引用素材瀑布流中选择配图。
+      await gotoWorkspace(page, `/workspace/create?materialId=${spId}&mode=original&intent=original_facts`);
       await waitForCreateReady(page);
-      await page.getByRole("button", { name: "引用素材", exact: true }).click();
-      const picker = page.getByRole("dialog", { name: "引用素材" });
-      await picker.getByText("透气面料_" + tag, { exact: true }).click();
-      await picker.getByLabel("引用方式").selectOption("original_facts");
-      await confirmLinkedImport(page);
       const draftId = new URL(page.url()).searchParams.get("draft");
       assert(draftId, "Expected draftId in URL after 作为卖点写入 Brief");
+
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "引用素材", exact: true }).click();
+      const picker = page.getByRole("dialog", { name: "引用素材" });
+      await picker.getByRole("button", { name: /summer-2/ }).click();
+      await picker.getByRole("radio", { name: "加入配图", exact: true }).waitFor({ state: "visible" });
+      await confirmLinkedImport(page);
 
       // Attach cover image targeting the same draft
       await gotoWorkspace(page, `/workspace/create?draft=${draftId}&materialId=${uploadedIds[0]}&intent=cover_image`);
