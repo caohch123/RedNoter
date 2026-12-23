@@ -1,12 +1,11 @@
 "use client";
 
 import { useCallback } from "react";
-import Link from "next/link";
 import { LayoutGrid, ShieldCheck, Sparkles, Users } from "lucide-react";
-import { adminApi } from "@/lib/api/admin";
+import { directoryApi } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import { modelsApi } from "@/lib/api/creation";
-import type { AdminUser, ModelProfilesResponse } from "@/lib/api/types";
+import type { DirectoryUser, ModelProfilesResponse } from "@/lib/api/types";
 import { useConsole } from "../ConsoleContext";
 import { useAsyncData } from "../use-async-data";
 import { EmptyRow, PageHeader, Panel, PanelHead, Pill, Spinner } from "../ui";
@@ -21,7 +20,7 @@ const LABELS: Record<(typeof CAPABILITIES)[number], string> = {
 };
 
 type Overview = {
-  users: AdminUser[] | null;
+  users: DirectoryUser[] | null;
   models: ModelProfilesResponse | null;
   usersError: string;
   modelsError: string;
@@ -30,11 +29,12 @@ type Overview = {
 const text = (failure: unknown) =>
   failure instanceof ApiError ? failure.message : "请求失败，请稍后再试";
 
+/** 概览：注册用户与模型配置的实时汇总 */
 export function Overview() {
-  const { requireLogin, creationAdmin } = useConsole();
+  const { requireLogin } = useConsole();
 
   const load = useCallback(async (): Promise<Overview> => {
-    const [users, models] = await Promise.allSettled([adminApi.users(), creationAdmin ? modelsApi.list() : Promise.resolve(null)]);
+    const [users, models] = await Promise.allSettled([directoryApi.list(), modelsApi.list()]);
     if (users.status === "rejected" && users.reason instanceof ApiError && users.reason.status === 401) throw users.reason;
     return {
       users: users.status === "fulfilled" ? users.value : null,
@@ -42,7 +42,7 @@ export function Overview() {
       usersError: users.status === "rejected" ? text(users.reason) : "",
       modelsError: models.status === "rejected" ? text(models.reason) : "",
     };
-  }, [creationAdmin]);
+  }, []);
 
   const { data, error, loading, reload } = useAsyncData(load, requireLogin);
 
@@ -51,10 +51,10 @@ export function Overview() {
   const pending = data?.models ? CAPABILITIES.length - configured! : null;
 
   const stats = [
-    { label: "注册账号", value: data?.users?.length, note: "官网与工作台", icon: Users },
-    { label: "已配置模型", value: configured, note: "AI 创作", icon: LayoutGrid },
-    { label: "工具已验证", value: verified, note: "text / vision 工具往返", icon: ShieldCheck },
-    { label: "待配置能力", value: pending, note: "五种能力中还没配置的", icon: Sparkles },
+    { label: "注册用户", value: data?.users?.length, note: "官网已注册账号", icon: Users },
+    { label: "已配置模型", value: configured, note: "已保存配置的能力", icon: LayoutGrid },
+    { label: "工具已验证", value: verified, note: "已完成工具连通验证", icon: ShieldCheck },
+    { label: "待配置能力", value: pending, note: "尚未配置的能力", icon: Sparkles },
   ];
 
   return (
@@ -66,7 +66,6 @@ export function Overview() {
             刷新
           </button>
         }
-        description="查看运营账号和创作模型的配置状态。"
         title="概览仪表盘"
       />
 
@@ -95,7 +94,7 @@ export function Overview() {
 
       <Panel>
         <PanelHead
-          extra={<span className="text-xs text-ink-400">{data?.models ? `可写：${data.models.writable ? "是" : "否"}` : "—"}</span>}
+          extra={<span className="text-xs text-ink-400">{data?.models ? `配置${data.models.writable ? "可编辑" : "只读"}` : "—"}</span>}
           title="模型能力状态"
         />
         {loading && !data ? (
@@ -133,21 +132,13 @@ export function Overview() {
                     );
                   })
                 ) : (
-                  <EmptyRow colSpan={4}>
-                    还没有读到模型配置，先看上面的提示。
-                  </EmptyRow>
+                  <EmptyRow colSpan={4}>暂无模型配置。</EmptyRow>
                 )}
               </tbody>
             </table>
           </div>
         )}
       </Panel>
-
-      <nav aria-label="运营数据" className="flex flex-wrap gap-4 text-sm text-ink-600">
-        <Link className="underline underline-offset-4" href="/admin/visitors">官网访客</Link>
-        <Link className="underline underline-offset-4" href="/admin/billing">用量与积分</Link>
-        <Link className="underline underline-offset-4" href="/admin/logs">操作审计</Link>
-      </nav>
     </div>
   );
 }

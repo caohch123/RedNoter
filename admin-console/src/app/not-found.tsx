@@ -10,7 +10,7 @@ export default function NotFound() {
         <p className="mt-6 text-sm text-ink-400">404</p>
         <h1 className="mt-3 font-serif text-[32px] font-medium text-ink-900 sm:text-[42px]">这颗星还没有被点亮</h1>
         <p className="mt-4 max-w-md text-[15px] leading-7 text-ink-500">
-          你要找的页面不存在，可能是地址输错了，或者这个页面还在开发中。
+          你要找的页面不存在，请检查地址是否正确。
         </p>
         <div className="mt-9 flex justify-center">
           <Link

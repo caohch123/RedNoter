@@ -3,7 +3,7 @@
 import { useEffect, useState, type ComponentType, type ReactNode } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowUpRight, FileText, Hash, Images, LayoutDashboard, LayoutGrid, Menu, Power, QrCode, ShieldCheck, Users, X } from "lucide-react";
+import { ArrowUpRight, FileText, Hash, Images, LayoutDashboard, LayoutGrid, Menu, Power, ShieldCheck, Users, X } from "lucide-react";
 import { StarMark } from "./Logo";
 import { useConsole } from "./ConsoleContext";
 
@@ -14,7 +14,6 @@ type NavItem = { href: string; label: string; icon: Icon };
 export const NAV: NavItem[] = [
   { href: "/admin", label: "概览仪表盘", icon: LayoutDashboard },
   { href: "/admin/models", label: "模型管理", icon: LayoutGrid },
-  { href: "/admin/publish", label: "扫码发布配置", icon: QrCode },
   { href: "/admin/users", label: "用户管理", icon: Users },
   { href: "/admin/administrators", label: "管理员管理", icon: ShieldCheck },
   { href: "/admin/billing", label: "计费管理", icon: FileText },
@@ -23,6 +22,9 @@ export const NAV: NavItem[] = [
 ];
 
 export const ADMIN_VERSION = "v0.1.0";
+
+/** 官网地址，未配置时不显示入口 */
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
 
 const isActive = (href: string, pathname: string) =>
   href === "/admin" ? pathname === "/admin" : pathname === href || pathname.startsWith(`${href}/`);
@@ -62,15 +64,17 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
       </nav>
 
       <div className="border-t border-white/10 px-6 py-4 text-xs text-paper/45">
-        <a
-          className="mb-2 inline-flex items-center gap-1 text-paper/70 transition hover:text-white"
-          href="http://localhost:3000"
-          rel="noreferrer"
-          target="_blank"
-        >
-          查看官网
-          <ArrowUpRight size={13} />
-        </a>
+        {SITE_URL && (
+          <a
+            className="mb-2 inline-flex items-center gap-1 text-paper/70 transition hover:text-white"
+            href={SITE_URL}
+            rel="noreferrer"
+            target="_blank"
+          >
+            查看官网
+            <ArrowUpRight size={13} />
+          </a>
+        )}
         <p>摘星运营后台 {ADMIN_VERSION}</p>
       </div>
     </div>
@@ -79,7 +83,6 @@ function Sidebar({ onNavigate }: { onNavigate?: () => void }) {
 
 /**
  * 后台外壳：左侧深色导航（手机上收进抽屉）、顶部当前账号和退出、底部说明。
- * 版式沿用 web 的后台，只是导航换成了运营相关的七项。
  */
 export function Shell({ children }: { children: ReactNode }) {
   const { user, logout } = useConsole();

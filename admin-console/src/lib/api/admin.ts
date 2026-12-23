@@ -1,25 +1,16 @@
 import { request } from "./client";
-import type { AdminUser, UserRole, UserStatus } from "./types";
+import type { DirectoryUser, UserRole } from "./types";
 
-/** 工作台统一账号管理。写操作完成后由调用方刷新列表。 */
-export const adminApi = {
-  users: async () => (await request<{ users: AdminUser[] }>("/admin/users")).users,
+/**
+ * 账号目录。数据只有官网用户接口一份（GET/PATCH /api/admin/users），
+ * 后台不存账号：管理员角色变更直接写回同一个用户库。
+ */
+export const directoryApi = {
+  list: async () => (await request<{ users: DirectoryUser[] }>("/admin/directory")).users,
 
-  createUser: async (body: {
-    username: string;
-    password: string;
-    role?: UserRole;
-    displayName?: string;
-  }) => (await request<{ user: AdminUser }>("/admin/users", { method: "POST", body })).user,
+  setRole: async (id: string, role: UserRole) =>
+    (await request<{ user: DirectoryUser }>("/admin/directory", { method: "PATCH", body: { id, role } })).user,
 
-  updateUser: async (body: {
-    id: string;
-    status?: UserStatus;
-    role?: UserRole;
-    displayName?: string | null;
-    password?: string;
-  }) => (await request<{ user: AdminUser }>("/admin/users", { method: "PATCH", body })).user,
-
-  deleteUser: (id: string) =>
-    request<void>(`/admin/users?id=${encodeURIComponent(id)}`, { method: "DELETE" }),
+  create: async (input: { username: string; password: string }) =>
+    (await request<{ user: DirectoryUser }>("/admin/users", { method: "POST", body: input })).user,
 };

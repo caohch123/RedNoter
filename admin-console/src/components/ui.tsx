@@ -184,28 +184,21 @@ export function EmptyRow({ colSpan, children }: { colSpan: number; children: Rea
   );
 }
 
-/** 整块的空状态：后端还没有对应接口时，用它说明清楚，不拿本地假数据顶替 */
+/** 整块的空状态 */
 export function EmptyState({
   icon,
   title,
   description,
-  hint,
 }: {
   icon: ReactNode;
   title: string;
   description: ReactNode;
-  hint?: string;
 }) {
   return (
     <div className="px-6 py-14 text-center">
       <span className="mx-auto grid h-12 w-12 place-items-center rounded-2xl bg-sand-100 text-ink-500">{icon}</span>
       <p className="mt-4 text-base font-medium text-ink-900">{title}</p>
       <p className="mx-auto mt-2 max-w-md text-sm leading-6 text-ink-500">{description}</p>
-      {hint && (
-        <p className="mt-3 text-xs text-ink-400">
-          对应接口：<code className="rounded bg-sand-100 px-1.5 py-0.5 text-ink-700">{hint}</code>
-        </p>
-      )}
     </div>
   );
 }

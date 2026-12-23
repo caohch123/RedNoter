@@ -12,7 +12,6 @@ type Toast = { id: number; tone: "success" | "error"; text: string };
 
 type ConsoleState = {
   user: User;
-  creationAdmin: boolean;
   notify: (text: string, tone?: Toast["tone"]) => void;
   /** 接口回 401 时用：提示一句并跳回登录页，带上当前地址 */
   requireLogin: () => void;
@@ -36,7 +35,6 @@ const errorText = (error: unknown) => (error instanceof ApiError ? error.message
  */
 export function ConsoleProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
-  const [creationAdmin, setCreationAdmin] = useState(false);
   const [user, setUser] = useState<User | null>(null);
   const [error, setError] = useState("");
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -56,7 +54,6 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
         if (cancelled) return;
         // /auth/me 只把管理员算作已登录，能拿到 user 就说明有权限
         setUser(res.user);
-        setCreationAdmin(res.creationAdmin === true);
       })
       .catch((failure: unknown) => {
         if (cancelled) return;
@@ -99,7 +96,7 @@ export function ConsoleProvider({ children }: { children: ReactNode }) {
   }
 
   return (
-    <ConsoleContext value={{ user, creationAdmin, notify, requireLogin, logout }}>
+    <ConsoleContext value={{ user, notify, requireLogin, logout }}>
       {children}
       <div
         aria-live="polite"

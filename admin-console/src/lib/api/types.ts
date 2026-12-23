@@ -1,10 +1,9 @@
 /**
  * 接口契约。
- * 用户、会话这部分来自原项目（web/src/lib/api/types.ts）；
- * 模型配置来自创作服务（docs/openapi.json 的 /v1/creation/admin/models）。
+ * 用户与会话来自官网用户接口（/api/auth/*、/api/admin/users），
+ * 模型配置来自创作服务的 /v1/creation/admin/models。
  */
 
-/** 账号角色由后端账号体系返回 */
 export type UserRole = "user" | "admin";
 
 export type User = {
@@ -17,11 +16,20 @@ export type User = {
 /** disabled 的账号不能登录，已登录的会话也会失效 */
 export type UserStatus = "active" | "disabled";
 
-/** 用户列表里的一行 */
+/** 后台会话里的当前账号 */
 export type AdminUser = User & {
-  /** 后台本地用户库里的备注名，可为空 */
   displayName: string | null;
   status: UserStatus;
+  lastLoginAt: string | null; // ISO 8601，从没登录过为 null
+};
+
+/** 官网用户目录里的一行：账号的唯一来源 */
+export type DirectoryUser = {
+  id: string;
+  username: string;
+  role: UserRole;
+  status: UserStatus;
+  createdAt: string; // ISO 8601
   lastLoginAt: string | null; // ISO 8601，从没登录过为 null
 };
 
@@ -32,7 +40,6 @@ export type Credentials = {
 
 /** POST /auth/login、GET /auth/me 的成功响应 */
 export type AuthResponse = {
-  creationAdmin?: boolean;
   user: User;
 };
 
@@ -98,24 +105,3 @@ export type ModelInput = {
 
 /** POST /admin/models/:kind/test 与 /test-tools 的响应 */
 export type ModelTestResult = { ok: boolean; note: string };
-
-// ---------- 手机扫码发布配置（/v1/creation/admin/mobile-publish） ----------
-
-export type MobilePublishLaunchEnv = "release" | "trial";
-
-export type MobilePublishConfigView = {
-  appId: string;
-  launchEnvironment: string;
-  publicUrl: string;
-  source: "database" | "env" | "mixed";
-  hasSigningKey: boolean;
-  updatedAt: string | null;
-  available: boolean;
-  reason: string;
-};
-
-export type MobilePublishConfigInput = {
-  appId: string;
-  launchEnvironment: MobilePublishLaunchEnv;
-  publicUrl: string;
-};
