@@ -41,7 +41,7 @@ export async function request<T>(
   const data: unknown = await res.json().catch(() => null);
   if (!res.ok) {
     const err = data as Partial<ApiErrorBody> | null;
-    throw new ApiError(err?.code ?? "UNKNOWN", err?.message ?? "服务开小差了，请稍后再试", res.status);
+    throw new ApiError(err?.code ?? "UNKNOWN", err?.message ?? "请求失败，请稍后再试", res.status);
   }
   return data as T;
 }

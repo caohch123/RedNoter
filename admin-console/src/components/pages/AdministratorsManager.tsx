@@ -1,72 +1,62 @@
 "use client";
 
-import { useCallback, useState } from "react";
-import { Plus, RefreshCw, ShieldCheck } from "lucide-react";
-import { adminApi } from "@/lib/api/admin";
+import { useCallback, useMemo, useState } from "react";
+import { RefreshCw, Search, ShieldCheck, ShieldOff } from "lucide-react";
+import { directoryApi } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
+import type { DirectoryUser } from "@/lib/api/types";
 import { useConsole } from "../ConsoleContext";
 import { useAsyncData } from "../use-async-data";
-import { btn, EmptyRow, Field, formatTime, inputClass, Modal, PageHeader, Panel, PanelHead, Pill, Spinner } from "../ui";
+import { btn, EmptyRow, formatTime, inputClass, PageHeader, Panel, PanelHead, Pill, Spinner } from "../ui";
 
 /**
- * 管理员管理：看的就是本地用户库里 role=admin 的账号。
- * 新增管理员只有用户名、备注名、密码三项，角色固定为管理员。
+ * 管理员管理：账号来自平台注册用户，不在这里新建。
+ * 授予与移除管理员身份都在这一个页面完成，用户管理页不碰角色。
  */
 export function AdministratorsManager() {
   const { requireLogin, notify, user: me } = useConsole();
-  const load = useCallback(() => adminApi.users(), []);
+  const load = useCallback(() => directoryApi.list(), []);
   const { data, error, loading, reload } = useAsyncData(load, requireLogin);
-  const admins = (data ?? []).filter((user) => user.role === "admin");
+  const users = data ?? [];
+  const admins = users.filter((user) => user.role === "admin");
 
-  const [creating, setCreating] = useState(false);
-  const [form, setForm] = useState({ username: "", displayName: "", password: "" });
-  const [busy, setBusy] = useState(false);
+  const [keyword, setKeyword] = useState("");
+  const [busy, setBusy] = useState<string | null>(null);
+
+  const filtered = useMemo(() => {
+    const key = keyword.trim().toLowerCase();
+    const list = key ? users.filter((user) => user.username.toLowerCase().includes(key)) : users;
+    return [...list].sort((a, b) => {
+      if (a.role !== b.role) return a.role === "admin" ? -1 : 1;
+      return a.username.localeCompare(b.username);
+    });
+  }, [keyword, users]);
 
   const run = useCallback(
-    async (action: () => Promise<unknown>, done: string) => {
-      setBusy(true);
+    async (user: DirectoryUser, role: "admin" | "user", done: string) => {
+      setBusy(user.id);
       try {
-        await action();
+        await directoryApi.setRole(user.id, role);
         notify(done);
         await reload();
       } catch (failure) {
         notify(failure instanceof ApiError ? failure.message : "操作失败，请稍后再试", "error");
       } finally {
-        setBusy(false);
+        setBusy(null);
       }
     },
     [notify, reload],
   );
 
-  const submit = async () => {
-    if (!form.username.trim() || !form.password) {
-      notify("用户名和密码都要填", "error");
-      return;
-    }
-    await run(
-      () => adminApi.createUser({ ...form, role: "admin" }),
-      `已新增管理员 ${form.username.trim()}`,
-    );
-    setCreating(false);
-    setForm({ username: "", displayName: "", password: "" });
-  };
-
   return (
     <div className="space-y-6">
       <PageHeader
         actions={
-          <>
-            <button className={btn.outline} onClick={reload} type="button">
-              <RefreshCw size={15} />
-              刷新
-            </button>
-            <button className={btn.primary} onClick={() => setCreating(true)} type="button">
-              <Plus size={15} />
-              新增管理员
-            </button>
-          </>
+          <button className={btn.outline} onClick={reload} type="button">
+            <RefreshCw size={15} />
+            刷新
+          </button>
         }
-        description="管理员来自后台本地用户库，第一次运行会自动创建初始管理员（admin）。最后一个管理员不能停用或删除。"
         title="管理员管理"
       />
 
@@ -77,153 +67,118 @@ export function AdministratorsManager() {
       )}
 
       <Panel>
-        <PanelHead title="管理员名单" extra={<span className="text-xs text-ink-400">共 {admins.length} 人</span>} />
+        <PanelHead
+          title="全部账号"
+          extra={
+            <span className="flex items-center gap-3">
+              <span className="text-xs text-ink-400">
+                共 {users.length} 人，其中管理员 {admins.length} 人
+              </span>
+              <span className="relative">
+                <Search
+                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400"
+                  size={14}
+                />
+                <input
+                  className={`${inputClass} h-8 w-48 pl-8 text-xs`}
+                  onChange={(event) => setKeyword(event.target.value)}
+                  placeholder="按用户名搜索"
+                  value={keyword}
+                />
+              </span>
+            </span>
+          }
+        />
         {loading && !data ? (
           <div className="flex items-center justify-center gap-2 px-6 py-16 text-sm text-ink-500">
-            <Spinner /> 正在加载…
+            <Spinner /> 正在加载账号…
           </div>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[760px] text-sm">
+            <table className="w-full min-w-[820px] text-sm">
               <thead>
                 <tr className="border-b border-ink-900/10 text-left text-xs text-ink-400">
-                  <th className="px-5 py-3 font-medium">管理员</th>
+                  <th className="px-5 py-3 font-medium">用户</th>
+                  <th className="px-3 py-3 font-medium">角色</th>
                   <th className="px-3 py-3 font-medium">状态</th>
-                  <th className="px-3 py-3 font-medium">创建时间</th>
+                  <th className="px-3 py-3 font-medium">注册时间</th>
                   <th className="px-3 py-3 font-medium">最近登录</th>
                   <th className="px-5 py-3 font-medium">操作</th>
                 </tr>
               </thead>
               <tbody>
-                {admins.length === 0 ? (
-                  <EmptyRow colSpan={5}>还没有管理员，点右上角「新增管理员」。</EmptyRow>
+                {filtered.length === 0 ? (
+                  <EmptyRow colSpan={6}>{users.length === 0 ? "暂无注册用户。" : "没有匹配的用户。"}</EmptyRow>
                 ) : (
-                  admins.map((user) => (
-                    <tr className="border-b border-ink-900/[0.06] last:border-0 hover:bg-paper" key={user.id}>
-                      <td className="px-5 py-3.5">
-                        <span className="flex items-center gap-2.5">
-                          <span className="grid h-8 w-8 place-items-center rounded-full bg-sand-100 text-ink-700">
-                            <ShieldCheck size={15} />
+                  filtered.map((user) => {
+                    const isAdmin = user.role === "admin";
+                    const isMe = user.username === me.username;
+                    return (
+                      <tr className="border-b border-ink-900/[0.06] last:border-0 hover:bg-paper" key={user.id}>
+                        <td className="px-5 py-3.5">
+                          <span className="flex items-center gap-2.5">
+                            <span className="grid h-8 w-8 place-items-center rounded-full bg-sand-100 text-ink-700">
+                              {isAdmin ? (
+                                <ShieldCheck size={15} />
+                              ) : (
+                                <span className="text-xs font-semibold">{user.username.slice(0, 1).toUpperCase()}</span>
+                              )}
+                            </span>
+                            <span className="text-ink-900">
+                              {user.username}
+                              {isMe && (
+                                <span className="ml-1.5 rounded bg-ink-900/[0.06] px-1.5 py-0.5 text-[11px] text-ink-500">
+                                  当前
+                                </span>
+                              )}
+                            </span>
                           </span>
-                          <span>
-                            <span className="block text-ink-900">{user.username}</span>
-                            {user.displayName && <span className="block text-xs text-ink-400">{user.displayName}</span>}
-                          </span>
-                        </span>
-                      </td>
-                      <td className="px-3 py-3.5">
-                        <Pill tone={user.status === "active" ? "ok" : "off"}>
-                          {user.status === "active" ? "正常" : "已停用"}
-                        </Pill>
-                      </td>
-                      <td className="px-3 py-3.5 tabular-nums text-ink-500">{formatTime(user.createdAt)}</td>
-                      <td className="px-3 py-3.5 tabular-nums text-ink-500">{formatTime(user.lastLoginAt)}</td>
-                      <td className="px-5 py-3.5">
-                        <div className="flex flex-wrap gap-1.5">
-                          <button
-                            className={btn.ghost}
-                            disabled={busy}
-                            onClick={() =>
-                              run(
-                                () =>
-                                  adminApi.updateUser({
-                                    id: user.id,
-                                    status: user.status === "active" ? "disabled" : "active",
-                                  }),
-                                user.status === "active" ? `已停用 ${user.username}` : `已恢复 ${user.username}`,
-                              )
-                            }
-                            type="button"
-                          >
-                            {user.status === "active" ? "停用" : "恢复"}
-                          </button>
-                          <button
-                            className={btn.ghost}
-                            disabled={busy}
-                            onClick={() => {
-                              if (!window.confirm(`把 ${user.username} 改成普通用户？改完就不能登录后台了。`)) return;
-                              void run(
-                                () => adminApi.updateUser({ id: user.id, role: "user" }),
-                                `${user.username} 已改为普通用户`,
-                              );
-                            }}
-                            type="button"
-                          >
-                            取消管理员
-                          </button>
-                          <button
-                            className={btn.ghost}
-                            disabled={busy || user.id === me.id}
-                            onClick={() => {
-                              if (!window.confirm(`删除管理员 ${user.username}？`)) return;
-                              void run(() => adminApi.deleteUser(user.id), `已删除 ${user.username}`);
-                            }}
-                            type="button"
-                          >
-                            删除
-                          </button>
-                        </div>
-                      </td>
-                    </tr>
-                  ))
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <Pill tone={isAdmin ? "ok" : "neutral"}>{isAdmin ? "管理员" : "普通用户"}</Pill>
+                        </td>
+                        <td className="px-3 py-3.5">
+                          <Pill tone={user.status === "active" ? "ok" : "off"}>
+                            {user.status === "active" ? "正常" : "已停用"}
+                          </Pill>
+                        </td>
+                        <td className="px-3 py-3.5 tabular-nums text-ink-500">{formatTime(user.createdAt)}</td>
+                        <td className="px-3 py-3.5 tabular-nums text-ink-500">{formatTime(user.lastLoginAt)}</td>
+                        <td className="px-5 py-3.5">
+                          {isAdmin ? (
+                            <button
+                              className={btn.ghost}
+                              disabled={busy === user.id || isMe}
+                              onClick={() => {
+                                if (!window.confirm(`移除 ${user.username} 的管理员身份？移除后该账号将无法进入后台。`)) return;
+                                void run(user, "user", `已移除 ${user.username} 的管理员身份`);
+                              }}
+                              type="button"
+                            >
+                              <ShieldOff size={14} />
+                              移除管理员
+                            </button>
+                          ) : (
+                            <button
+                              className={btn.ghost}
+                              disabled={busy === user.id || user.status !== "active"}
+                              onClick={() => void run(user, "admin", `已将 ${user.username} 设为管理员`)}
+                              type="button"
+                            >
+                              <ShieldCheck size={14} />
+                              设为管理员
+                            </button>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })
                 )}
               </tbody>
             </table>
           </div>
         )}
       </Panel>
-
-      <Modal
-        open={creating}
-        title="新增管理员"
-        onClose={() => setCreating(false)}
-        footer={
-          <>
-            <button className={btn.outline} onClick={() => setCreating(false)} type="button">
-              取消
-            </button>
-            <button className={btn.primary} disabled={busy} onClick={submit} type="button">
-              {busy ? "正在创建…" : "创建"}
-            </button>
-          </>
-        }
-      >
-        <div className="space-y-4">
-          <Field label="用户名" hint="3–24 位字母、数字、下划线、点或短横线，登录时用">
-            {(id) => (
-              <input
-                className={inputClass}
-                id={id}
-                onChange={(event) => setForm({ ...form, username: event.target.value })}
-                placeholder="例如 ops-admin"
-                value={form.username}
-              />
-            )}
-          </Field>
-          <Field label="备注名" hint="可选，只用于列表展示">
-            {(id) => (
-              <input
-                className={inputClass}
-                id={id}
-                onChange={(event) => setForm({ ...form, displayName: event.target.value })}
-                placeholder="例如 运营负责人"
-                value={form.displayName}
-              />
-            )}
-          </Field>
-          <Field label="密码" hint="至少 6 位">
-            {(id) => (
-              <input
-                className={inputClass}
-                id={id}
-                onChange={(event) => setForm({ ...form, password: event.target.value })}
-                type="password"
-                value={form.password}
-              />
-            )}
-          </Field>
-        </div>
-      </Modal>
     </div>
   );
 }

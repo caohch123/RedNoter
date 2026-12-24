@@ -16,7 +16,10 @@ function nextPath() {
   return next;
 }
 
-/** 运营后台登录：账号来自后台本地用户库（首次运行自动创建初始管理员 admin） */
+/** 官网地址，未配置时不显示返回入口 */
+const SITE_URL = (process.env.NEXT_PUBLIC_SITE_URL ?? "").replace(/\/$/, "");
+
+/** 运营后台登录：仅管理员可进入 */
 export function LoginView() {
   const router = useRouter();
   const id = useId();
@@ -65,13 +68,15 @@ export function LoginView() {
         aria-hidden="true"
         className="pointer-events-none absolute inset-0 bg-[radial-gradient(60%_50%_at_100%_0%,rgba(255,226,182,0.5),rgba(255,226,182,0)_70%)]"
       />
-      <Link
-        className="absolute left-5 top-5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-ink-500 transition hover:text-ink-900"
-        href="http://localhost:3000"
-      >
-        <ArrowLeft size={15} />
-        返回官网
-      </Link>
+      {SITE_URL && (
+        <Link
+          className="absolute left-5 top-5 inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm text-ink-500 transition hover:text-ink-900"
+          href={SITE_URL}
+        >
+          <ArrowLeft size={15} />
+          返回官网
+        </Link>
+      )}
 
       <div className="relative w-full max-w-[400px]">
         <div className="mb-8 flex flex-col items-center text-center">
@@ -140,10 +145,6 @@ export function LoginView() {
             登录后台
           </button>
         </form>
-
-        <p className="mt-6 text-center text-xs leading-5 text-ink-400">
-          请使用运营管理员账号登录；初始运营管理员可通过 tools/bootstrap-operator.ts 初始化。
-        </p>
       </div>
     </div>
   );
