@@ -140,7 +140,77 @@ describe("topics & materials library", () => {
     const retry = await saveTopicItemToMaterial(ownerId, topic.id, {});
     assert.equal(retry.material.id, main.id);
     assert.equal(retry.created, false);
+    assert.equal(retry.savedImagesCount, 2);
     assert.equal(await db.materialItem.count({ where: { ownerId, kind: "image" } }), 2);
+  });
+
+  test("按来源笔记复用同类素材，省略文件夹保留位置，显式传 null 才移出", async () => {
+    const ownerId = `reuse-${randomUUID()}`;
+    testOwners.push(ownerId);
+    const sourceNoteId = randomUUID();
+    const folder = await db.materialFolder.create({ data: { ownerId, name: "收藏" } });
+    const existing = await db.materialItem.create({
+      data: { ownerId, sourceNoteId, folderId: folder.id, kind: "title", dedupKey: randomUUID(), title: "旧标题" },
+    });
+    const topic = await db.topicItem.create({
+      data: { ownerId, sourceNoteId, dedupKey: randomUUID(), title: "新标题", content: "正文" },
+    });
+
+    const linked = await saveTopicItemToMaterial(ownerId, topic.id, { kind: "title" });
+    assert.equal(linked.created, false);
+    assert.equal(linked.material.id, existing.id);
+    assert.equal(linked.material.sourceTopicItemId, topic.id);
+    assert.equal(linked.material.folderId, folder.id);
+    assert.equal(linked.material.title, "旧标题");
+    const saved = await db.topicItem.findUniqueOrThrow({ where: { id: topic.id } });
+    assert.equal(saved.savedMaterialId, existing.id);
+
+    const moved = await saveTopicItemToMaterial(ownerId, topic.id, { kind: "title", folderId: null });
+    assert.equal(moved.material.id, existing.id);
+    assert.equal(moved.material.folderId, null);
+  });
+
+  test("单独收藏图片区分无图片与源文件不可读，失败时不写入素材或关联", async () => {
+    const ownerId = `image-${randomUUID()}`;
+    testOwners.push(ownerId);
+    const topic = await db.topicItem.create({ data: { ownerId, dedupKey: randomUUID(), title: "图片", content: "" } });
+    const save = () => saveTopicItemToMaterial(ownerId, topic.id, { kind: "image" });
+    await assert.rejects(save(), { code: "VALIDATION_ERROR", message: "该话题没有可收录的图片" });
+    await db.topicItem.update({
+      where: { id: topic.id },
+      data: { mediaRefs: [{ objectKey: `missing-${randomUUID()}`, mime: "image/png", size: 1 }] },
+    });
+    await assert.rejects(save(), { code: "VALIDATION_ERROR", message: "该话题的图片暂不可用" });
+    assert.equal(await db.materialItem.count({ where: { ownerId } }), 0);
+    assert.equal((await db.topicItem.findUniqueOrThrow({ where: { id: topic.id } })).savedMaterialId, null);
+  });
+
+  test("并发收藏同一篇话题只创建一个主素材和一套可读取的配图", async () => {
+    const ownerId = `concurrent-${randomUUID()}`;
+    testOwners.push(ownerId);
+    const objectKey = `topic-${randomUUID()}`;
+    createdMediaKeys.push(objectKey);
+    await storeMedia(objectKey, "image/png", TINY_PNG);
+    const topic = await db.topicItem.create({
+      data: {
+        ownerId, dedupKey: randomUUID(), title: "并发收藏", content: "正文",
+        mediaRefs: [{ objectKey, mime: "image/png", size: TINY_PNG.length }],
+      },
+    });
+    const results = await Promise.all([
+      saveTopicItemToMaterial(ownerId, topic.id, {}),
+      saveTopicItemToMaterial(ownerId, topic.id, {}),
+    ]);
+    assert.equal(results.filter((result) => result.created).length, 1);
+    assert.equal(results[0].material.id, results[1].material.id);
+    assert.deepEqual(results.map((result) => result.savedImagesCount), [1, 1]);
+    const rows = await db.materialItem.findMany({ where: { ownerId } });
+    assert.deepEqual(rows.map((row) => row.kind).sort(), ["image", "post"]);
+    for (const row of rows) {
+      const [copy] = parseStoredMediaRefs(row.mediaRefs);
+      assert.notEqual(copy.objectKey, objectKey);
+      assert.deepEqual(await mediaBytes(copy.objectKey), TINY_PNG);
+    }
   });
 
   test("TopicItem -> MaterialItem -> Draft -> Media 全链路存储隔离与跨模块写入", async (t) => {
@@ -1100,7 +1170,7 @@ describe("topics & materials library", () => {
       optional_host_permissions?: string[];
       content_scripts: Array<{ js: string[] }>;
     };
-    assert.equal(manifest.version, "2.1.0");
+    assert.equal(manifest.version, "2.2.0");
     assert.ok(manifest.optional_host_permissions?.includes("https://*/*"));
     assert.equal(manifest.content_scripts[0]?.js.includes("cover-capture.js"), false);
     assert.equal(existsSync("extension/zhaixing-extension/cover-capture.js"), false);

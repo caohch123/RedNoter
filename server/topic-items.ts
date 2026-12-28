@@ -1,6 +1,8 @@
+import { ApiError } from "./http-helpers.js";
 import type { Prisma, TopicItem } from "@prisma/client";
 import { db } from "./config.js";
 import {
+  type StoredMediaRef,
   cleanPostContent,
   computeTopicDedupKey,
   computeTopicHeatScore,
@@ -44,11 +46,38 @@ export function topicItemView(item: TopicItem) {
   };
 }
 
+// The host and signed query can change when the same note is opened again.
+export function imageIdentity(url: string) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.endsWith(".xhscdn.com")) return parsed.pathname.split("!")[0];
+  } catch { /* Invalid URLs are rejected by the downloader. */ }
+  return url;
+}
+
+export function mergeCaptureImages(order: string[], current: StoredMediaRef[], downloads: StoredMediaRef[]) {
+  const ranks = new Map(order.map((id, index) => [id, index]));
+  const seen = new Set(current.map(ref => imageIdentity(ref.originalUrl ?? "")));
+  const used = downloads.filter(ref => {
+    const key = imageIdentity(ref.originalUrl ?? "");
+    if (seen.has(key) || !ranks.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, Math.max(0, 18 - current.length));
+  const rank = (ref: StoredMediaRef) => ranks.get(imageIdentity(ref.originalUrl ?? "")) ?? Infinity;
+  const refs = [...current, ...used].sort((a, b) => rank(a) - rank(b))
+    .map((ref, i) => ({ ...ref, role: i === 0 ? "cover" as const : "media" as const }));
+  const present = new Set(refs.map(rank));
+  const failedIndices = order.flatMap((_, i) => present.has(i) ? [] : [i]);
+  return { refs, used, failedIndices };
+}
+
 export async function saveExtensionCapture(input: {
   ownerId: string;
   post: CapturedPost;
   categoryId?: string | null;
   watchId?: string | null;
+  retryItemId?: string;
 }) {
   const { ownerId, post, categoryId, watchId } = input;
   const sourceUrl = `https://www.xiaohongshu.com/explore/${post.id}`;
@@ -59,11 +88,20 @@ export async function saveExtensionCapture(input: {
   const dedupKey = computeTopicDedupKey({ sourceNoteId: post.id, sourceUrl, title, author, content });
   const unique = { ownerId_dedupKey: { ownerId, dedupKey } };
 
-  const previous = await db.topicItem.findUnique({ where: unique, select: { mediaRefs: true } });
-  const expected = new Set(post.urls).size;
-  const downloaded = parseStoredMediaRefs(previous?.mediaRefs).length < expected
-    ? await downloadXhsImagesToMedia(post.urls, "topic", 18)
-    : [];
+  const targets = new Map(post.urls.map(url => [imageIdentity(url), url]));
+  const order = [...targets.keys()];
+  function validateRetry(row: TopicItem | null) {
+    if (!input.retryItemId) return;
+    const saved = (row?.metadata as Prisma.JsonObject | null)?.captureOrder;
+    if (row?.id !== input.retryItemId || JSON.stringify(saved) !== JSON.stringify(order)) {
+      throw new ApiError(409, "CAPTURE_CHANGED", "该笔记已删除或图片已变更，请刷新笔记后重新采集。");
+    }
+  }
+  const previous = await db.topicItem.findUnique({ where: unique });
+  validateRetry(previous);
+  const stored = parseStoredMediaRefs(previous?.mediaRefs);
+  for (const ref of stored) targets.delete(imageIdentity(ref.originalUrl ?? ""));
+  const downloaded = await downloadXhsImagesToMedia([...targets.values()], "topic", 18);
 
   try {
     const result = await db.$transaction(async (tx) => {
@@ -71,9 +109,18 @@ export async function saveExtensionCapture(input: {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${lockKey}, 0))`;
       const existing = await tx.topicItem.findUnique({ where: unique });
       const currentRefs = parseStoredMediaRefs(existing?.mediaRefs);
-      const newRefs = downloaded.filter((ref) => !currentRefs.some((current) => current.originalUrl === ref.originalUrl));
-      const refs = [...currentRefs, ...newRefs].slice(0, 18);
-      const used = newRefs.slice(0, Math.max(0, 18 - currentRefs.length));
+      validateRetry(existing);
+      const { refs, used, failedIndices } = mergeCaptureImages(order, currentRefs, downloaded);
+      const metadata: Prisma.InputJsonObject = {
+        ...((existing?.metadata as Prisma.JsonObject | null) ?? { platform: "xiaohongshu" }),
+        captureOrder: order,
+      };
+      if (input.retryItemId && existing) {
+        const item = used.length ? await tx.topicItem.update({
+          where: { id: existing.id }, data: { mediaRefs: refs },
+        }) : existing;
+        return { item, created: false, used, failedIndices };
+      }
       const assigned = {
         ...(categoryId ? { categoryId } : {}),
         ...(watchId ? { watchId } : {}),
@@ -88,7 +135,7 @@ export async function saveExtensionCapture(input: {
             ...(author ? { author } : {}),
             ...(tags.length ? { tags } : {}),
             ...(post.likes === null ? {} : { likes: post.likes, heatScore: Math.max(existing.heatScore, computeTopicHeatScore({ likes: post.likes })) }),
-            ...(used.length ? { mediaRefs: refs as Prisma.InputJsonValue } : {}),
+            ...(order.length ? { metadata, mediaRefs: refs } : {}),
           },
         })
         : await tx.topicItem.create({
@@ -97,7 +144,7 @@ export async function saveExtensionCapture(input: {
             sourceType: "xhs_extension", sourceNoteId: post.id, sourceUrl, noteType: post.noteType,
             likes: post.likes ?? 0, heatScore: computeTopicHeatScore({ likes: post.likes }),
             mediaRefs: refs as Prisma.InputJsonValue,
-            metadata: { platform: "xiaohongshu" },
+            metadata,
           },
         });
       if (watchId) {
@@ -106,10 +153,10 @@ export async function saveExtensionCapture(input: {
           data: { itemCount: await tx.topicItem.count({ where: { ownerId, watchId, status: "active" } }) },
         });
       }
-      return { item, created: !existing, used, imagesFailed: Math.max(0, expected - refs.length) };
+      return { item, created: !existing, used, failedIndices };
     });
     await cleanupStoredMedia(downloaded.filter((ref) => !result.used.includes(ref)));
-    return { item: topicItemView(result.item), created: result.created, imagesFailed: result.imagesFailed };
+    return { item: topicItemView(result.item), created: result.created, imagesFailed: result.failedIndices.length, failedIndices: result.failedIndices };
   } catch (error) {
     await cleanupStoredMedia(downloaded);
     throw error;

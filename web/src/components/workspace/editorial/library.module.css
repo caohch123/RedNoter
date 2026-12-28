@@ -1104,11 +1104,21 @@
   flex-shrink: 0;
 }
 
-.noteStatsBar {
-  padding: 8px 20px;
-  border-top: 1px solid var(--line);
+/* 话题详情的正文与操作区连续展示。 */
+.noteContentFooter[data-flush] {
+  border-top: 0;
   background: var(--bg-surface);
-  flex-shrink: 0;
+}
+
+.noteZoom {
+  display: grid;
+  place-items: center;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  grid-template-rows: minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  cursor: zoom-in;
 }
 
 .noteFooterLeft {

@@ -8,7 +8,6 @@ import {
   type UserPreferences,
 } from "@/lib/api/preferences";
 import { useCurrentUser } from "./CurrentUser";
-import { WorkspaceSettingsModal } from "./WorkspaceSettingsModal";
 
 export type SettingsModule = "create" | "topics" | "assets" | "publish" | "credits";
 export type CreateSettingsSubTab = "brief" | "chat" | "canvas";
@@ -185,7 +184,6 @@ export function UserPreferencesProvider({ children }: { children: ReactNode }) {
   return (
     <UserPreferencesContext value={value}>
       {children}
-      {settingsOpen && <WorkspaceSettingsModal />}
     </UserPreferencesContext>
   );
 }

@@ -1,10 +1,11 @@
 "use client";
 
 import { useCallback, useMemo, useState } from "react";
-import { Plus, RefreshCw, Search, ShieldCheck } from "lucide-react";
+import { Eye, EyeOff, Plus, RefreshCw, Search, X } from "lucide-react";
 import { directoryApi } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
-import type { DirectoryUser } from "@/lib/api/types";
+import Link from "next/link";
+import { useAccountActions } from "./AccountActions";
 import { useConsole } from "../ConsoleContext";
 import { useAsyncData } from "../use-async-data";
 import {
@@ -18,154 +19,242 @@ import {
   Panel,
   PanelHead,
   Pill,
+  SegmentedControl,
+  SkeletonRows,
   Spinner,
 } from "../ui";
 
-/**
- * 用户管理：平台注册用户的浏览与新增。
- * 管理员只在这里“显示身份”，不提供任何操作；授予与移除统一在「管理员管理」。
- */
+type UserFilter = "all" | "active" | "disabled" | "admin";
+
 export function UsersManager() {
-  const { requireLogin, notify } = useConsole();
+  return <AccountDirectory mode="users" />;
+}
+
+export function AccountDirectory({ mode }: { mode: "users" | "roles" }) {
+  const roles = mode === "roles";
+  const { requireLogin, notify, user: me } = useConsole();
   const load = useCallback(() => directoryApi.list(), []);
   const { data, error, loading, reload } = useAsyncData(load, requireLogin);
-  const users = data ?? [];
+  const users = useMemo(() => data ?? [], [data]);
 
-  const [keyword, setKeyword] = useState("");
+  const [query, setQuery] = useState("");
+  const [filter, setFilter] = useState<UserFilter>("all");
   const [creating, setCreating] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [createError, setCreateError] = useState("");
+  const [showPass, setShowPass] = useState(false);
   const [form, setForm] = useState({ username: "", password: "" });
+  const [busy, setBusy] = useState(false);
 
   const filtered = useMemo(() => {
-    const key = keyword.trim().toLowerCase();
-    const list = key ? users.filter((user) => user.username.toLowerCase().includes(key)) : users;
-    return [...list].sort((a, b) => {
-      if (a.role !== b.role) return a.role === "admin" ? -1 : 1;
-      return a.username.localeCompare(b.username);
-    });
-  }, [keyword, users]);
+    const q = query.trim().toLowerCase();
+    return users.filter((u) => {
+      if (filter === "active" && u.status !== "active") return false;
+      if (filter === "disabled" && u.status !== "disabled") return false;
+      if (filter === "admin" && u.role !== "admin") return false;
+      if (!q) return true;
+      return u.username.toLowerCase().includes(q);
+    }).sort((a, b) => a.role === b.role ? a.username.localeCompare(b.username) : a.role === "admin" ? -1 : 1);
+  }, [users, query, filter]);
 
-  const closeCreate = () => {
-    if (saving) return;
+  const counts = useMemo(() => {
+    const active = users.filter((u) => u.status === "active").length;
+    const disabled = users.filter((u) => u.status === "disabled").length;
+    const admins = users.filter((u) => u.role === "admin").length;
+    return { total: users.length, active, disabled, admins };
+  }, [users]);
+
+  const run = useCallback(
+    async (action: () => Promise<unknown>, done: string) => {
+      if (busy) return false;
+      setBusy(true);
+      try {
+        await action();
+        notify(done);
+        await reload();
+        return true;
+      } catch (failure) {
+        if (failure instanceof ApiError && failure.status === 401) requireLogin();
+        else {
+          const message = failure instanceof ApiError ? failure.message : "操作失败，请稍后再试";
+          if (creating) setCreateError(message);
+          else notify(message, "error");
+        }
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [busy, creating, notify, reload, requireLogin],
+  );
+
+  function closeCreate() {
+    if (busy) return;
     setCreating(false);
+    setCreateError("");
+    setShowPass(false);
     setForm({ username: "", password: "" });
+  }
+
+  const submit = async () => {
+    const username = form.username.trim();
+    if (!/^[A-Za-z0-9_.-]{3,24}$/.test(username)) {
+      setCreateError("用户名需为 3–24 位字母、数字、下划线、点或短横线");
+      return;
+    }
+    if (form.password.length < 8 || form.password.length > 128 || !/[A-Za-z]/.test(form.password) || !/\d/.test(form.password)) {
+      setCreateError("密码需为 8–128 位，包含字母和数字");
+      return;
+    }
+    setCreateError("");
+    const ok = await run(() => directoryApi.create({ username, password: form.password }), `已创建用户 ${username}`);
+    if (ok) closeCreate();
   };
 
-  const submitCreate = async () => {
-    const username = form.username.trim();
-    if (username.length < 3) {
-      notify("用户名为 3–20 位，可用中文、字母、数字和下划线", "error");
-      return;
-    }
-    if (form.password.length < 8) {
-      notify("初始密码为 8–64 位，需同时包含字母和数字", "error");
-      return;
-    }
-    setSaving(true);
-    try {
-      await directoryApi.create({ username, password: form.password });
-      notify(`已创建用户 ${username}，可在「管理员管理」中授予管理员`);
-      setCreating(false);
-      setForm({ username: "", password: "" });
-      await reload();
-    } catch (failure) {
-      notify(failure instanceof ApiError ? failure.message : "创建失败，请稍后再试", "error");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const account = useAccountActions(busy, run);
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
         actions={
-          <span className="flex items-center gap-2">
-            <button className={btn.outline} onClick={reload} type="button">
-              <RefreshCw size={15} />
+          <>
+            <button className={btn.outline} disabled={loading || busy} onClick={reload} type="button">
+              <RefreshCw className={loading ? "animate-spin" : ""} size={14} />
               刷新
             </button>
-            <button className={btn.primary} onClick={() => setCreating(true)} type="button">
-              <Plus size={15} />
-              新增用户
-            </button>
-          </span>
+            {roles ? (
+              <Link className={btn.tonal} href="/admin/users">用户管理</Link>
+            ) : (
+              <>
+                <Link className={btn.outline} href="/admin/administrators">管理员管理</Link>
+                <button className={btn.primary} onClick={() => setCreating(true)} type="button">
+                  <Plus size={15} />
+                  新增用户
+                </button>
+              </>
+            )}
+          </>
         }
-        title="用户管理"
+        description={roles ? "从注册账号中授予或移除管理员权限，变更前请核对账号。" : "查看注册账号与登录状态。角色变更请前往管理员管理。"}
+        title={roles ? "管理员管理" : "用户管理"}
       />
 
       {error && (
-        <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
+        <p className="rounded-[4px] bg-g-err-bg px-4 py-2.5 text-[13px] text-g-err" role="alert">
           {error}
         </p>
       )}
 
+      {/* 紧凑 4 列统计条 */}
+      <Panel>
+        <div className="grid grid-cols-2 divide-y divide-g-divider sm:grid-cols-4 sm:divide-x sm:divide-y-0">
+          {[
+            { label: "账号总数", value: counts.total },
+            { label: "正常", value: counts.active },
+            { label: "已停用", value: counts.disabled },
+            { label: "管理员", value: counts.admins },
+          ].map((k) => (
+            <div key={k.label} className="px-5 py-3.5">
+              <p className="text-xs text-g-secondary">{k.label}</p>
+              <p className="mt-1 text-2xl font-medium tabular-nums text-g-text">
+                {data ? k.value : <span className="g-shimmer inline-block h-6 w-10 rounded-[4px] align-middle" />}
+              </p>
+            </div>
+          ))}
+        </div>
+      </Panel>
+
       <Panel>
         <PanelHead
-          title="注册用户"
-          extra={
-            <span className="flex items-center gap-3">
-              <span className="text-xs text-ink-400">共 {users.length} 人</span>
-              <span className="relative">
-                <Search
-                  className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-400"
-                  size={14}
-                />
-                <input
-                  className={`${inputClass} h-8 w-48 pl-8 text-xs`}
-                  onChange={(event) => setKeyword(event.target.value)}
-                  placeholder="按用户名搜索"
-                  value={keyword}
-                />
-              </span>
-            </span>
-          }
+          extra={<span className="font-mono text-xs tabular-nums text-g-secondary">共 {filtered.length} / {users.length} 人</span>}
+          title={roles ? "账号权限" : "全部账号"}
         />
-        {loading && !data ? (
-          <div className="flex items-center justify-center gap-2 px-6 py-16 text-sm text-ink-500">
-            <Spinner /> 正在加载用户…
+
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-g-divider px-5 py-3">
+          <div className="relative min-w-[200px] max-w-xs flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-g-muted" size={14} />
+            <input
+              aria-label="搜索用户"
+              className="h-8 w-full rounded-[4px] border border-g-border bg-white pl-8 pr-7 text-[13px] text-g-text outline-none transition placeholder:text-g-muted focus:border-g-primary focus:ring-2 focus:ring-g-primary/15"
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="搜索用户名…"
+              value={query}
+            />
+            {query && (
+              <button
+                aria-label="清空搜索"
+                className="absolute right-1.5 top-1/2 grid h-5 w-5 -translate-y-1/2 place-items-center rounded text-g-muted hover:bg-g-hover hover:text-g-text cursor-pointer"
+                onClick={() => setQuery("")}
+                type="button"
+              >
+                <X size={12} />
+              </button>
+            )}
           </div>
+
+          <SegmentedControl
+            label="按账号状态筛选"
+            onChange={setFilter}
+            options={[
+              { value: "all", label: "全部" },
+              { value: "active", label: "正常" },
+              { value: "disabled", label: "已停用" },
+              { value: "admin", label: "管理员" },
+            ]}
+            value={filter}
+          />
+        </div>
+
+        {loading && !data ? (
+          <SkeletonRows count={5} />
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[700px] text-sm">
+            <table className="record-table account-table w-full min-w-[880px] text-left text-[13px]">
               <thead>
-                <tr className="border-b border-ink-900/10 text-left text-xs text-ink-400">
-                  <th className="px-5 py-3 font-medium">用户</th>
-                  <th className="px-3 py-3 font-medium">角色</th>
-                  <th className="px-3 py-3 font-medium">状态</th>
-                  <th className="px-3 py-3 font-medium">注册时间</th>
-                  <th className="px-5 py-3 font-medium">最近登录</th>
+                <tr className="border-b border-g-divider bg-g-bg text-xs font-medium text-g-secondary">
+                  <th className="px-5 py-2.5" scope="col">用户</th>
+                  <th className="px-3 py-2.5" scope="col">角色</th>
+                  <th className="px-3 py-2.5" scope="col">状态</th>
+                  <th className="px-3 py-2.5" scope="col">创建时间</th>
+                  <th className="px-3 py-2.5" scope="col">最近登录</th>
+                  {roles && <th className="px-5 py-2.5 text-right" scope="col">操作</th>}
                 </tr>
               </thead>
-              <tbody>
+              <tbody className="divide-y divide-g-divider">
                 {filtered.length === 0 ? (
-                  <EmptyRow colSpan={5}>{users.length === 0 ? "暂无注册用户。" : "没有匹配的用户。"}</EmptyRow>
+                  <EmptyRow colSpan={roles ? 6 : 5}>
+                    {users.length === 0 ? "暂无注册账号。" : "没有符合当前筛选条件的用户。"}
+                  </EmptyRow>
                 ) : (
                   filtered.map((user) => {
-                    const isAdmin = user.role === "admin";
+                    const isSelf = user.id === me.id || user.username === me.username;
                     return (
-                      <tr className="border-b border-ink-900/[0.06] last:border-0 hover:bg-paper" key={user.id}>
-                        <td className="px-5 py-3.5">
+                      <tr className="transition-colors hover:bg-g-bg" key={user.id}>
+                        <td className="px-5 py-3">
                           <span className="flex items-center gap-2.5">
-                            <span className="grid h-8 w-8 place-items-center rounded-full bg-sand-100 text-xs font-semibold text-ink-700">
-                              {isAdmin ? (
-                                <ShieldCheck size={15} />
-                              ) : (
-                                user.username.slice(0, 1).toUpperCase()
-                              )}
+                            <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-g-hover text-xs font-medium text-g-text">
+                              {user.username.slice(0, 1).toUpperCase()}
                             </span>
-                            <span className="text-ink-900">{user.username}</span>
+                            <span>
+                              <span className="flex items-center gap-1.5 font-medium text-g-text">
+                                {user.username}
+                                {isSelf && (
+                                  <span className="rounded bg-g-primary-soft px-1.5 py-0.5 text-[11px] font-medium text-g-primary-text">
+                                    当前
+                                  </span>
+                                )}
+                              </span>
+                            </span>
                           </span>
                         </td>
-                        <td className="px-3 py-3.5">
-                          <Pill tone={isAdmin ? "ok" : "neutral"}>{isAdmin ? "管理员" : "普通用户"}</Pill>
-                        </td>
-                        <td className="px-3 py-3.5">
+                        <td className="px-3 py-3 text-g-secondary">{user.role === "admin" ? "管理员" : "普通用户"}</td>
+                        <td className="px-3 py-3">
                           <Pill tone={user.status === "active" ? "ok" : "off"}>
                             {user.status === "active" ? "正常" : "已停用"}
                           </Pill>
                         </td>
-                        <td className="px-3 py-3.5 tabular-nums text-ink-500">{formatTime(user.createdAt)}</td>
-                        <td className="px-5 py-3.5 tabular-nums text-ink-500">{formatTime(user.lastLoginAt)}</td>
+                        <td data-label="创建" className="px-3 py-3 font-mono text-xs tabular-nums text-g-secondary">{formatTime(user.createdAt)}</td>
+                        <td data-label="登录" className="px-3 py-3 font-mono text-xs tabular-nums text-g-secondary">{formatTime(user.lastLoginAt)}</td>
+                        {roles && <td className="px-5 py-3">{account.buttons(user, isSelf)}</td>}
                       </tr>
                     );
                   })
@@ -177,51 +266,66 @@ export function UsersManager() {
       </Panel>
 
       <Modal
+        open={creating}
+        title="新增用户"
+        onClose={closeCreate}
         footer={
           <>
-            <button className={btn.outline} disabled={saving} onClick={closeCreate} type="button">
+            <button className={btn.outline} disabled={busy} onClick={closeCreate} type="button">
               取消
             </button>
-            <button className={btn.primary} disabled={saving} onClick={() => void submitCreate()} type="button">
-              {saving ? "创建中…" : "创建用户"}
+            <button className={btn.primary} disabled={busy} form="create-user" type="submit">
+              {busy && <Spinner />}
+              {busy ? "正在创建…" : "创建"}
             </button>
           </>
         }
-        onClose={closeCreate}
-        open={creating}
-        title="新增用户"
       >
-        <div className="space-y-4">
-          <Field hint="3–20 位，可用中文、字母、数字和下划线" label="用户名">
+        <form id="create-user" className="space-y-4" onChange={() => setCreateError("")}
+          onSubmit={(event) => { event.preventDefault(); void submit(); }}>
+          <Field label="用户名" hint="3–24 位字母、数字、下划线、点或短横线，登录时用">
             {(id) => (
               <input
-                autoComplete="off"
                 className={inputClass}
                 id={id}
-                onChange={(event) => setForm((prev) => ({ ...prev, username: event.target.value }))}
-                placeholder="输入用户名"
+                onChange={(event) => setForm({ ...form, username: event.target.value })}
+                disabled={busy}
+                autoComplete="off"
+                maxLength={24}
+                placeholder="例如 zhangsan"
                 value={form.username}
               />
             )}
           </Field>
-          <Field hint="8–64 位，需同时包含字母和数字" label="初始密码">
+          <Field label="密码" hint="8–128 位，需同时包含字母和数字">
             {(id) => (
-              <input
-                autoComplete="new-password"
-                className={inputClass}
-                id={id}
-                onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
-                placeholder="输入初始密码"
-                type="password"
-                value={form.password}
-              />
+              <div className="relative">
+                <input
+                  className={`${inputClass} pr-10`}
+                  id={id}
+                  onChange={(event) => setForm({ ...form, password: event.target.value })}
+                  maxLength={128}
+                  disabled={busy}
+                  autoComplete="new-password"
+                  type={showPass ? "text" : "password"}
+                  value={form.password}
+                />
+                <button
+                  aria-label={showPass ? "隐藏密码" : "显示密码"}
+                  className="absolute right-1.5 top-1/2 grid h-7 w-7 -translate-y-1/2 place-items-center rounded text-g-secondary hover:bg-g-hover hover:text-g-text cursor-pointer"
+                  onClick={() => setShowPass(!showPass)}
+                  type="button"
+                >
+                  {showPass ? <EyeOff size={15} /> : <Eye size={15} />}
+                </button>
+              </div>
             )}
           </Field>
-          <p className="text-xs leading-5 text-ink-400">
-            新账号为普通用户，可直接登录官网；需要后台权限时到「管理员管理」里授予管理员。
-          </p>
-        </div>
+          {createError && <p role="alert" className="rounded bg-g-err-bg px-3 py-2 text-sm text-g-err">{createError}</p>}
+        </form>
       </Modal>
+
+      {account.dialog}
     </div>
   );
 }

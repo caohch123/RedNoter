@@ -466,6 +466,7 @@ function TopicsPage() {
       {detail && (
         <NoteDetailModal
           open
+          flushFooter
           title={detail.title}
           subtitle={`${topicSourceLabel(detail.sourceType)} · ${detail.author || "未知作者"}`}
           content={detail.content}
@@ -475,15 +476,6 @@ function TopicsPage() {
           closeDisabled={busy}
           onClose={closeDetail}
           onTagClick={(tag) => { changeFilters({ q: tag }); closeDetail(); }}
-          metaItems={
-            <>
-              <span>{detail.likes.toLocaleString()} 赞</span>
-              {detail.favorites != null && <span>{detail.favorites.toLocaleString()} 收藏</span>}
-              {detail.comments != null && <span>{detail.comments.toLocaleString()} 评论</span>}
-              <span>{libraryDate(detail.publishedAt ?? detail.createdAt)}</span>
-              {detail.categoryId && <span>{categories.find((c) => c.id === detail.categoryId)?.name ?? "已分类"}</span>}
-            </>
-          }
           headerActions={
             <>
               {detail.savedMaterialId && <LibraryLink href={`/workspace/assets?item=${detail.savedMaterialId}`}>查看素材</LibraryLink>}

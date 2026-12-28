@@ -624,27 +624,11 @@
   font-weight: 700;
 }
 
-.modalBody {
-  flex: 1 1 auto;
-  min-height: 0;
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-}
-
-.qrColumn {
-  padding: 22px 20px;
-  border-right: 1px solid var(--line);
-  background: var(--bg-rail);
-  display: grid;
-  align-content: start;
-  justify-items: center;
-  gap: 12px;
-  text-align: center;
-}
-
 .qrFrame {
-  width: 196px;
-  height: 196px;
+  width: min(244px, 100%);
+  aspect-ratio: 1;
+  margin-top: 7px;
+  box-shadow: var(--shadow-card);
   padding: 12px;
   border-radius: 14px;
   border: 1px solid var(--line-strong);
@@ -657,10 +641,6 @@
   width: 100%;
   height: 100%;
   display: block;
-}
-
-.qrLoading {
-  color: var(--muted);
 }
 
 .previewColumn {
@@ -746,73 +726,63 @@
   background: var(--bg-rail);
 }
 
-.qrModal {
-  width: min(440px, calc(100vw - 32px));
+.transferPage { container-type: inline-size; }
+.transferBar, .transferBar button, .renew, .renew button, .largeMedia span, .manual button {
+  display: flex; align-items: center; gap: 8px;
 }
-
-.qrOnlyBody {
-  padding: 22px;
-  display: grid;
-  justify-items: center;
-  gap: 14px;
-  background: var(--bg-surface);
+.transferPage button:not(:disabled) { cursor: pointer; }
+.transferPage button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.transferBar { height: 70px; padding: 0 32px; color: var(--muted); border-bottom: 1px solid var(--line); gap: 13px; }
+.transferBar strong, .manual button { color: var(--ink); font-weight: 600; }
+.transferBar button:hover, .manual button:hover, .renew button { color: var(--accent); }
+.transferLayout {
+  width: min(92%, 964px); margin: clamp(30px, 6vh, 72px) auto;
+  display: grid; align-items: center; grid-template-columns: 44% 50%; gap: 6%;
 }
-
-.handoffSteps {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 8px;
+.summary { min-width: 0; }
+.largeMedia { position: relative; border-radius: 16px; overflow: hidden; height: clamp(280px, 55vh, 470px); background: var(--bg-rail); }
+.largeMedia img, .largeMedia video, .filmstrip img { width: 100%; height: 100%; object-fit: cover; }
+.largeMedia video { object-fit: contain; background: #151515; }
+.largeMedia span { position: absolute; top: 16px; right: 16px; background: #151515ac; padding: 6px 12px; border-radius: 22px; color: white; font-size: 13px; }
+.largeMedia button { position: absolute; top: 50%; right: 15px; display: grid; place-items: center; background: white; color: #222; width: 36px; height: 36px; border-radius: 50%; transform: translateY(-50%); }
+.filmstrip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 10px; margin-top: 14px; }
+.filmstrip button { aspect-ratio: 1; overflow: hidden; border-radius: 8px; }
+.filmstrip button[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 2px; }
+.summary h2 { font-size: 22px; margin: 22px 0 9px; overflow-wrap: anywhere; font-weight: 650; }
+.summary p, .manual { color: var(--muted); font-size: 13px; }
+.receive {
+  display: flex; flex-direction: column; align-items: center; gap: 17px;
+  min-height: 515px; padding-left: min(5cqw, 68px); border-left: 1px solid var(--line); text-align: center;
 }
-
-.handoffStep {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px 10px;
-  border-radius: 8px;
-  border: 1px solid var(--line);
-  background: var(--bg-rail);
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.handoffStep[data-active="true"] {
-  border-color: var(--line-strong);
-  background: var(--bg-surface);
-  color: var(--ink);
-  font-weight: 600;
-  box-shadow: 0 1px 2px rgba(31, 29, 26, 0.06);
-}
-
-.handoffTag,
-.handoffTagActive {
-  display: inline-flex;
-  align-items: center;
-  padding: 3px 10px;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 500;
-}
-
-.handoffTag {
-  background: var(--bg-subtle);
-  color: var(--ink-secondary);
-}
-
-.handoffTagActive {
-  background: var(--accent-soft);
-  border: 1px solid var(--accent-border);
-  color: var(--accent-ink);
-}
-
-.handoffCountdown,
-.handoffHint {
-  margin: 0;
-  font-size: 12.5px;
-  line-height: 1.6;
-  color: var(--muted);
-  text-align: center;
+.receive h2 { font-size: clamp(21px, 3cqw, 29px); margin: 0; font-weight: 650; }
+.receive p { color: var(--ink-secondary); line-height: 1.75; margin: 0; }
+.receive .errorBanner { color: var(--danger); }
+.receive .publishBtn { padding: 12px 20px; font-size: 15px; }
+.steps { width: 100%; list-style: none; display: flex; padding: 0; margin: 0 0 25px; align-items: center; }
+.steps li { display: flex; align-items: center; gap: 7px; color: var(--muted); white-space: nowrap; font-size: 13px; }
+.steps li + li { flex: 1; }
+.steps li + li::before { content: ""; height: 1px; margin: 0 5px 0 12px; flex: 1; background: var(--line-strong); }
+.steps span { width: 24px; height: 24px; display: grid; place-items: center; font-weight: 600; border-radius: 50%; background: var(--bg-rail); }
+.steps li[aria-current] { color: var(--accent); font-weight: 600; }
+.steps li[aria-current] span { background: var(--accent); color: var(--accent-on); }
+.qrSvgWrap { width: 100%; }
+.renew { font-variant-numeric: tabular-nums; }
+.renew b + button { margin-left: 9px; border-left: 1px solid var(--line-strong); padding-left: 16px; }
+.manual { margin-top: 15px; width: 100%; padding-top: 20px; border-top: 1px solid var(--line); }
+.manual p { margin-bottom: 9px; }
+.manual button { display: inline-flex; gap: 3px; }
+@container (max-width: 735px) {
+  .transferBar { height: 54px; padding: 0 15px; }
+  .transferLayout { width: min(92%, 435px); grid-template-columns: minmax(0, 1fr); margin-top: 20px; gap: 22px; }
+  .receive { padding: 20px 0 0; border-left: 0; border-top: 1px solid var(--line); min-height: 0; gap: 12px; }
+  .steps { margin-bottom: 10px; }
+  .steps li { font-size: 12px; gap: 3px; }
+  .steps li + li::before { margin: 0 2px; }
+  .steps span { width: 19px; height: 19px; }
+  .largeMedia { height: 160px; }
+  .summary h2 { margin-top: 12px; font-size: 17px; }
+  .summary p { font-size: 12px; }
+  .filmstrip { gap: 7px; }
 }
 
 .handoffNotice {

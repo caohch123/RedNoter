@@ -1,52 +1,43 @@
 "use client";
 
 import { useEffect, useId, useRef, type ReactNode } from "react";
-import { ArrowUpRight, LoaderCircle, X } from "lucide-react";
+import { LoaderCircle, X } from "lucide-react";
 
-/** 后台通用的按钮、表单控件、弹窗。配色沿用官网：暖白底、近黑色文字，粉色只做点缀 */
+/**
+ * 摘星内容后台 · 企业级基础组件（Google Cloud / Workspace 风格 + W3C WCAG 2.2 AA）
+ */
 
-const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink-900";
-const base = `inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg text-sm font-medium transition active:scale-[0.98] disabled:pointer-events-none disabled:opacity-50 ${focus}`;
+const focus = "focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-g-primary";
+const base = `inline-flex shrink-0 items-center justify-center gap-1.5 rounded-md text-sm font-medium transition-colors disabled:pointer-events-none disabled:opacity-45 cursor-pointer select-none ${focus}`;
 
 export const btn = {
-  primary: `${base} bg-ink-900 px-4 py-2.5 text-paper shadow-[inset_0_1px_0_rgba(255,255,255,0.14),0_1px_2px_rgba(60,42,24,0.25)] hover:bg-[#2c2b28]`,
-  outline: `${base} border border-ink-900/15 bg-white px-3.5 py-2 text-ink-700 hover:border-ink-900/30 hover:bg-paper`,
-  danger: `${base} border border-rose-200 bg-white px-3.5 py-2 text-rose-600 hover:border-rose-300 hover:bg-rose-50`,
-  ghost: `${base} px-3 py-2 text-ink-500 hover:bg-ink-900/[0.04] hover:text-ink-900`,
+  primary: `${base} h-9 bg-g-primary px-4 text-white hover:bg-g-primary-hover`,
+  tonal: `${base} h-9 bg-g-primary-soft px-3.5 text-g-primary-text hover:bg-[#d2e3fc]`,
+  outline: `${base} h-9 border border-g-border bg-white px-3.5 text-g-text hover:bg-g-hover`,
+  danger: `${base} h-9 border border-g-border bg-white px-3.5 text-g-err hover:border-g-err/40 hover:bg-g-err-bg`,
+  dangerSolid: `${base} h-9 bg-g-err px-4 text-white hover:bg-[#a50e0e]`,
+  ghost: `${base} h-8 px-2.5 text-g-secondary hover:bg-g-hover hover:text-g-text`,
 };
 
 export const inputClass =
-  "w-full rounded-lg border border-ink-900/15 bg-white px-3 py-2.5 text-sm text-ink-900 outline-none transition placeholder:text-ink-400 focus:border-ink-900/40 focus:ring-4 focus:ring-ink-900/5 disabled:bg-paper disabled:text-ink-400";
+  "w-full rounded-[4px] border border-g-border bg-white px-3 py-2 text-[13px] text-g-text outline-none transition placeholder:text-g-muted hover:border-[#bdc1c6] focus:border-g-primary focus:ring-2 focus:ring-g-primary/15 aria-[invalid=true]:border-g-err aria-[invalid=true]:focus:ring-g-err/15 disabled:bg-g-bg disabled:text-g-muted";
 
 export function PageHeader({
   title,
   description,
   actions,
-  previewHref,
 }: {
   title: string;
   description?: ReactNode;
   actions?: ReactNode;
-  /** 这一块在官网上的位置，显示「在官网查看」 */
-  previewHref?: string;
 }) {
   return (
-    <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+    <div className="flex flex-col gap-3 border-b border-g-divider pb-4 sm:flex-row sm:items-center sm:justify-between">
       <div className="min-w-0">
-        <h1 className="font-serif text-[28px] font-medium leading-tight text-ink-900 sm:text-[32px]">{title}</h1>
-        {description && <p className="mt-1.5 max-w-2xl text-sm leading-6 text-ink-500">{description}</p>}
+        <h1 className="text-[24px] font-semibold tracking-[-0.02em] text-g-text">{title}</h1>
+        {description && <p className="mt-1 max-w-3xl text-sm leading-6 text-g-secondary">{description}</p>}
       </div>
-      {(actions || previewHref) && (
-        <div className="flex flex-wrap items-center gap-2">
-          {previewHref && (
-            <a className={btn.ghost} href={previewHref} rel="noreferrer" target="_blank">
-              在官网查看
-              <ArrowUpRight size={14} />
-            </a>
-          )}
-          {actions}
-        </div>
-      )}
+      {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
   );
 }
@@ -54,24 +45,118 @@ export function PageHeader({
 /** 保存按钮旁边的「有未保存的修改」 */
 export function UnsavedHint() {
   return (
-    <span className="inline-flex items-center gap-1.5 text-xs text-amber-700">
-      <span className="h-1.5 w-1.5 rounded-full bg-amber-500" />
+    <span className="inline-flex items-center gap-1.5 text-xs font-medium text-g-warn">
+      <span className="h-1.5 w-1.5 rounded-full bg-g-warn-dot" />
       有未保存的修改
     </span>
   );
 }
 
+/** 企业级白底细框面板 */
 export function Panel({ children, className = "" }: { children: ReactNode; className?: string }) {
+  return <section className={`overflow-hidden rounded-lg border border-g-border bg-white ${className}`}>{children}</section>;
+}
+
+/** 面板标题栏 */
+export function PanelHead({
+  title,
+  subtitle,
+  extra,
+}: {
+  title: string;
+  subtitle?: string;
+  extra?: ReactNode;
+}) {
   return (
-    <section
-      className={`overflow-hidden rounded-2xl border border-ink-900/10 bg-white shadow-[0_1px_2px_rgba(60,42,24,0.04),-6px_14px_32px_-26px_rgba(60,42,24,0.35)] ${className}`}
-    >
-      {children}
-    </section>
+    <div className="flex flex-wrap items-center justify-between gap-3 border-b border-g-divider bg-white px-5 py-3.5">
+      <div>
+        <h2 className="text-base font-semibold text-g-text">{title}</h2>
+        {subtitle && <p className="mt-0.5 text-xs text-g-secondary">{subtitle}</p>}
+      </div>
+      {extra}
+    </div>
   );
 }
 
-/** 表单里的一行：标签、控件、说明或错误 */
+/** 紧凑状态标签 */
+export function Pill({
+  tone = "neutral",
+  dot = false,
+  children,
+}: {
+  tone?: "ok" | "off" | "warn" | "info" | "neutral";
+  dot?: boolean;
+  children: ReactNode;
+}) {
+  const toneClass =
+    tone === "ok"
+      ? "bg-g-ok-bg text-g-ok"
+      : tone === "off"
+        ? "bg-g-err-bg text-g-err"
+        : tone === "warn"
+          ? "bg-g-warn-bg text-g-warn"
+          : tone === "info"
+            ? "bg-g-primary-soft text-g-primary-text"
+            : "bg-g-hover text-g-secondary";
+  const dotColor =
+    tone === "ok"
+      ? "bg-g-ok-dot"
+      : tone === "off"
+        ? "bg-g-err-dot"
+        : tone === "warn"
+          ? "bg-g-warn-dot"
+          : tone === "info"
+            ? "bg-g-primary"
+            : "bg-g-muted";
+  return (
+    <span className={`inline-flex items-center gap-1.5 whitespace-nowrap rounded-[4px] px-2 py-0.5 text-xs font-medium ${toneClass}`}>
+      {dot && <span aria-hidden="true" className={`h-1.5 w-1.5 rounded-full ${dotColor}`} />}
+      {children}
+    </span>
+  );
+}
+
+/** 企业级紧凑分段控制器 (WAI-ARIA radiogroup) */
+export function SegmentedControl<T extends string>({
+  label,
+  value,
+  options,
+  onChange,
+}: {
+  label: string;
+  value: T;
+  options: readonly { value: T; label: string; icon?: ReactNode }[];
+  onChange: (value: T) => void;
+}) {
+  return (
+    <div
+      aria-label={label}
+      className="inline-flex flex-wrap items-center rounded-[4px] border border-g-border bg-g-hover p-0.5"
+      role="radiogroup"
+    >
+      {options.map((opt) => {
+        const selected = opt.value === value;
+        return (
+          <button
+            key={opt.value}
+            aria-checked={selected}
+            className={`inline-flex items-center gap-1.5 rounded-[3px] px-2.5 py-1 text-xs font-medium transition-colors cursor-pointer ${focus} ${
+              selected ? "bg-white text-g-text shadow-xs" : "text-g-secondary hover:text-g-text"
+            }`}
+            onClick={() => onChange(opt.value)}
+            role="radio"
+            type="button"
+          >
+            {opt.icon}
+            {opt.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** 表单字段 */
 export function Field({
   label,
   hint,
@@ -87,13 +172,13 @@ export function Field({
   return (
     <div>
       <div className="mb-1.5 flex items-baseline justify-between gap-3">
-        <label className="text-sm font-medium text-ink-700" htmlFor={id}>
+        <label className="text-[13px] font-medium text-g-text" htmlFor={id}>
           {label}
         </label>
-        {counter && <span className="text-xs tabular-nums text-ink-400">{counter}</span>}
+        {counter && <span className="font-mono text-xs tabular-nums text-g-muted">{counter}</span>}
       </div>
       {children(id)}
-      {hint && <p className="mt-1.5 text-xs leading-5 text-ink-400">{hint}</p>}
+      {hint && <p className="mt-1 text-xs leading-5 text-g-secondary">{hint}</p>}
     </div>
   );
 }
@@ -115,18 +200,18 @@ export function TextField({
   max?: number;
   placeholder?: string;
   hint?: ReactNode;
-  /** 传了 rows 就是多行输入框 */
   rows?: number;
-  /** 输入建议（datalist 的 id） */
   list?: string;
 }) {
   const count = [...value.trim()].length;
+  const overLimit = Boolean(max && count > max);
   return (
     <Field counter={max ? `${count}/${max}` : undefined} hint={hint} label={label}>
       {(id) =>
         rows ? (
           <textarea
-            className={`${inputClass} resize-y leading-6 ${max && count > max ? "border-rose-400" : ""}`}
+            aria-invalid={overLimit || undefined}
+            className={`${inputClass} resize-y leading-5`}
             id={id}
             onChange={(e) => onChange(e.target.value)}
             placeholder={placeholder}
@@ -135,7 +220,8 @@ export function TextField({
           />
         ) : (
           <input
-            className={`${inputClass} ${max && count > max ? "border-rose-400" : ""}`}
+            aria-invalid={overLimit || undefined}
+            className={inputClass}
             id={id}
             list={list}
             onChange={(e) => onChange(e.target.value)}
@@ -174,7 +260,7 @@ export function SelectField<T extends string>({
   );
 }
 
-export function Spinner({ size = 16 }: { size?: number }) {
+export function Spinner({ size = 15 }: { size?: number }) {
   return <LoaderCircle aria-hidden="true" className="animate-spin" size={size} />;
 }
 
@@ -194,8 +280,8 @@ export function Toggle({
     <button
       aria-checked={checked}
       aria-label={label}
-      className={`relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition disabled:opacity-50 ${focus} ${
-        checked ? "bg-ink-900" : "bg-sand-300"
+      className={`relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors cursor-pointer disabled:opacity-45 ${focus} ${
+        checked ? "bg-g-primary" : "bg-[#bdc1c6]"
       }`}
       disabled={disabled}
       onClick={() => onChange(!checked)}
@@ -203,33 +289,36 @@ export function Toggle({
       type="button"
     >
       <span
-        className={`inline-block h-5 w-5 rounded-full bg-white shadow-sm transition-transform ${checked ? "translate-x-[22px]" : "translate-x-0.5"}`}
+        className={`inline-block h-4 w-4 rounded-full bg-white shadow-xs transition-transform ${
+          checked ? "translate-x-[18px]" : "translate-x-0.5"
+        }`}
       />
     </button>
   );
 }
 
-/**
- * 弹窗：原生 dialog，Esc 和点遮罩都能关闭。
- * open 变成 false 时关闭；内容由调用方在关闭后再清空，避免关闭动画里闪成空白。
- */
+/** 企业级弹窗：原生 dialog，rounded-lg，Esc 和点遮罩关闭 */
 export function Modal({
   open,
   title,
+  subtitle,
   onClose,
   children,
   footer,
+  backLabel,
   wide = false,
 }: {
   open: boolean;
   title: string;
+  subtitle?: string;
   onClose: () => void;
   children: ReactNode;
   footer?: ReactNode;
   wide?: boolean;
+  backLabel?: string;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
-  // 只有按下和松开都在遮罩上才关闭：在输入框里拖选文字、松手落到遮罩上时不会误关
+  const titleId = useId();
   const downOnBackdrop = useRef(false);
 
   useEffect(() => {
@@ -242,8 +331,8 @@ export function Modal({
   return (
     <dialog
       ref={ref}
-      aria-label={title}
-      className={`m-auto max-h-[min(92dvh,900px)] w-[calc(100%-1.5rem)] overflow-hidden rounded-2xl bg-white p-0 text-ink-900 shadow-2xl outline-none backdrop:bg-ink-900/40 ${
+      aria-labelledby={titleId}
+      className={backLabel ? "fixed inset-0 m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden border-0 bg-white p-0 text-g-text" : `m-auto max-h-[min(92dvh,900px)] w-[calc(100%-1.5rem)] overflow-hidden rounded-lg border border-g-border bg-white p-0 text-g-text shadow-g-dialog outline-none ${
         wide ? "max-w-3xl" : "max-w-lg"
       }`}
       onCancel={(e) => {
@@ -258,26 +347,42 @@ export function Modal({
         downOnBackdrop.current = e.target === e.currentTarget;
       }}
     >
-      <div className="flex max-h-[min(92dvh,900px)] flex-col">
-        <div className="flex items-center justify-between gap-4 border-b border-ink-900/10 px-5 py-4">
-          <h2 className="text-base font-semibold">{title}</h2>
+      {backLabel ? <div className="flex h-full flex-col">
+        <div className="flex flex-wrap items-center gap-3 border-b border-g-divider px-5 py-4 sm:px-10">
+          <button className={btn.ghost} aria-label="关闭" type="button" onClick={onClose}>← {backLabel}</button>
+          <h2 id={titleId} className="text-xl font-semibold">{title}</h2>
+          <div className="ml-auto flex flex-wrap justify-end gap-2">{footer}</div>
+        </div>
+        <div className="min-h-0 flex-1 overflow-auto">{children}</div>
+      </div> : <div className="flex max-h-[min(92dvh,900px)] flex-col">
+        <div className="flex items-start justify-between gap-4 border-b border-g-divider px-6 py-4">
+          <div>
+            <h2 className="text-[16px] font-medium text-g-text" id={titleId}>
+              {title}
+            </h2>
+            {subtitle && <p className="mt-0.5 text-xs text-g-secondary">{subtitle}</p>}
+          </div>
           <button
             aria-label="关闭"
-            className="grid h-8 w-8 place-items-center rounded-lg text-ink-500 transition hover:bg-ink-900/[0.05] hover:text-ink-900"
+            className={`grid h-8 w-8 shrink-0 place-items-center rounded-[4px] text-g-secondary transition hover:bg-g-hover hover:text-g-text cursor-pointer ${focus}`}
             onClick={onClose}
             type="button"
           >
             <X size={18} />
           </button>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5">{children}</div>
-        {footer && <div className="flex flex-wrap items-center justify-end gap-2 border-t border-ink-900/10 bg-paper/60 px-5 py-3.5">{footer}</div>}
-      </div>
+        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">{children}</div>
+        {footer && (
+          <div className="flex flex-wrap items-center justify-end gap-2 border-t border-g-divider bg-g-bg px-6 py-3">
+            {footer}
+          </div>
+        )}
+      </div>}
     </dialog>
   );
 }
 
-/** 删除之类不可撤销操作前的确认 */
+/** 确认弹窗 */
 export function ConfirmDialog({
   open,
   title,
@@ -302,12 +407,7 @@ export function ConfirmDialog({
           <button className={btn.outline} onClick={onClose} type="button">
             取消
           </button>
-          <button
-            className={`${btn.primary} bg-rose-600 hover:bg-rose-700`}
-            disabled={busy}
-            onClick={onConfirm}
-            type="button"
-          >
+          <button className={btn.dangerSolid} disabled={busy} onClick={onConfirm} type="button">
             {busy && <Spinner />}
             {confirmLabel}
           </button>
@@ -317,22 +417,51 @@ export function ConfirmDialog({
       open={open}
       title={title}
     >
-      <p className="text-sm leading-6 text-ink-700">{message}</p>
+      <p className="text-[13px] leading-6 text-g-secondary">{message}</p>
     </Modal>
   );
 }
 
-export function EmptyState({ title, description, action }: { title: string; description?: string; action?: ReactNode }) {
+export function EmptyState({
+  title,
+  description,
+  action,
+  icon,
+}: {
+  title: string;
+  description?: string;
+  action?: ReactNode;
+  icon?: ReactNode;
+}) {
   return (
-    <div className="flex flex-col items-center px-6 py-16 text-center">
-      <p className="font-serif text-lg text-ink-900">{title}</p>
-      {description && <p className="mt-1.5 max-w-sm text-sm leading-6 text-ink-500">{description}</p>}
-      {action && <div className="mt-5">{action}</div>}
+    <div className="flex flex-col items-center px-6 py-14 text-center">
+      {icon && <span className="mb-3 text-g-muted">{icon}</span>}
+      <p className="text-base font-semibold text-g-text">{title}</p>
+      {description && <p className="mt-1 max-w-sm text-[13px] leading-5 text-g-secondary">{description}</p>}
+      {action && <div className="mt-4">{action}</div>}
     </div>
   );
 }
 
-/** 「2026-11-25 14:03」这样的本地时间 */
+/** 骨架屏行 */
+export function SkeletonRow({ count = 4 }: { count?: number }) {
+  return (
+    <div className="divide-y divide-g-divider">
+      {Array.from({ length: count }).map((_, i) => (
+        <div key={i} className="flex items-center gap-4 px-5 py-3.5">
+          <div className="g-shimmer h-5 w-8 shrink-0 rounded-[4px]" />
+          <div className="min-w-0 flex-1 space-y-1.5">
+            <div className="g-shimmer h-3.5 w-2/5 rounded-[4px]" />
+            <div className="g-shimmer h-3 w-1/4 rounded-[4px]" />
+          </div>
+          <div className="g-shimmer h-7 w-16 rounded-[4px]" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+/** 按 YYYY-MM-DD HH:mm 格式显示本地时间 */
 export function formatTime(iso: string | null) {
   if (!iso) return "—";
   const d = new Date(iso);
@@ -341,7 +470,7 @@ export function formatTime(iso: string | null) {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
-/** 新条目的 id：时间戳 + 随机数，只要在同一个板块里不重复即可 */
+/** 新条目的 id */
 export function newId(prefix: string) {
   const random = Math.random().toString(36).slice(2, 8);
   return `${prefix}-${Date.now().toString(36)}${random}`;

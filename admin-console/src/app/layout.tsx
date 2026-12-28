@@ -6,7 +6,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
   title: {
-    default: "摘星 · 运营后台",
+    default: "摘星运营后台",
     template: "%s · 摘星运营后台",
   },
   description: "摘星运营后台：管理模型、计费、日志和官网访客数据。",
@@ -14,13 +14,13 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#faf9f5",
+  themeColor: "#ffffff",
 };
 
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html className="h-full antialiased" lang="zh-CN">
-      <body className="grain flex min-h-full flex-col font-sans">{children}</body>
+      <body className="flex min-h-full flex-col bg-g-bg font-sans text-g-text">{children}</body>
     </html>
   );
 }

@@ -15,13 +15,13 @@
 
 ## 运行器
 
-`server/pi-runner.ts` 是独立 Fastify 服务（默认 `127.0.0.1:3013`），持有：
+`server/entrypoints/pi-runner.ts` 是独立 Fastify 服务（默认 `127.0.0.1:3013`），持有：
 
 - 每稿一个 `DraftSession`，内含 `AgentSessionRuntime` + 原生 `SessionManager`；
 - 每稿一份会话目录（JSONL）和一份事件日志（JSONL）；
 - 一个工作区锁：同一草稿同时只允许一个会话执行，因此原生文件与 Shell 工具不需要额外互斥。
 
-`server/api.ts` 通过 `registerPiGateway` 暴露 `/v1/creation/pi/*`：做摘星账号鉴权、草稿归属校验、上下文拼装、请求幂等，然后把命令转发给运行器，并把 SSE 原样透传给浏览器。
+`server/entrypoints/api.ts` 通过 `registerPiGateway` 暴露 `/v1/creation/pi/*`：做摘星账号鉴权、草稿归属校验、上下文拼装、请求幂等，然后把命令转发给运行器，并把 SSE 原样透传给浏览器。
 
 ### 事件与恢复
 

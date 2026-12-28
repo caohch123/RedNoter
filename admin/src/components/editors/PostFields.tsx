@@ -27,7 +27,7 @@ export function PostFields({ draft, update }: { draft: WallPost; update: (patch:
         placeholder="例如：看日落"
         value={draft.topic}
       />
-      <div className="grid gap-5 sm:grid-cols-2">
+      <div className="grid gap-4 sm:grid-cols-2">
         <TextField label="作者昵称" max={20} onChange={(author) => update({ author })} value={draft.author} />
         <TextField
           hint="按展示的样子填写，如 1.2w、8,406"
@@ -50,7 +50,7 @@ const splitTags = (text: string) =>
     .map((t) => t.trim())
     .filter(Boolean);
 
-/** 标签输入：用逗号、空格或 # 分隔；输入框里保留原样，方便继续输入 */
+/** 标签输入 */
 export function TagsField({ value, onChange }: { value: string[]; onChange: (tags: string[]) => void }) {
   const [text, setText] = useState(() => value.join("，"));
   const tags = splitTags(text);
@@ -69,7 +69,10 @@ export function TagsField({ value, onChange }: { value: string[]; onChange: (tag
       {tags.length > 0 && (
         <p className="mt-2 flex flex-wrap gap-1.5">
           {tags.map((t, i) => (
-            <span key={`${t}-${i}`} className="rounded-md bg-sky-50 px-2 py-0.5 text-xs text-sky-800">
+            <span
+              key={`${t}-${i}`}
+              className="rounded-[4px] bg-g-hover px-2 py-0.5 text-xs text-g-secondary"
+            >
               #{t}
             </span>
           ))}

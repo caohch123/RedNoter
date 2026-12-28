@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { CurrentUserProvider } from "@/components/workspace/CurrentUser";
 import { UserPreferencesProvider } from "@/components/workspace/UserPreferencesContext";
+import { WorkspaceSettingsModal } from "@/components/workspace/WorkspaceSettingsModal";
 import { WorkspaceShellProvider } from "@/components/workspace/WorkspaceShellContext";
 import { WorkspaceHead } from "@/components/workspace/WorkspaceHead";
 import { WorkspaceSidebar } from "@/components/workspace/WorkspaceSidebar";
@@ -24,6 +25,7 @@ export default function WorkspaceLayout({ children }: LayoutProps<"/workspace">)
             <div className={styles.stage}>{children}</div>
           </div>
         </WorkspaceShellProvider>
+        <WorkspaceSettingsModal />
       </UserPreferencesProvider>
     </CurrentUserProvider>
   );

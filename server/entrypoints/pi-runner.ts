@@ -1,13 +1,13 @@
 import "dotenv/config";
-import { mediaPromptsSchema, planStepsSchema } from "./pi/ui.js";
+import { mediaPromptsSchema, planStepsSchema } from "../pi/ui.js";
 import { timingSafeEqual } from "node:crypto";
 import Fastify from "fastify";
 import { z } from "zod";
-import { env } from "./config.js";
-import { sseFrame } from "./pi/events.js";
-import { closeSession, ensureSession, entryOf, sweep, touch } from "./pi/registry.js";
-import { PiSessionBusy } from "./pi/session.js";
-import { piTurnContextSchema } from "./pi/turn.js";
+import { env } from "../config.js";
+import { sseFrame } from "../pi/events.js";
+import { closeSession, ensureSession, entryOf, sweep, touch } from "../pi/registry.js";
+import { PiSessionBusy } from "../pi/session.js";
+import { piTurnContextSchema } from "../pi/turn.js";
 import {
   deleteWorkspacePath,
   importReferences,
@@ -16,7 +16,7 @@ import {
   readWorkspaceFile,
   resolveWorkspacePaths,
   writeWorkspaceFiles,
-} from "./pi/workspace.js";
+} from "../pi/workspace.js";
 
 const app = Fastify({ logger: { level: process.env.PI_LOG_LEVEL ?? "info" }, bodyLimit: 32 * 1024 * 1024 });
 

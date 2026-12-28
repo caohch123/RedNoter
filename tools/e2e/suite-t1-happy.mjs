@@ -1247,14 +1247,17 @@ export function registerTier1Tests(registry) {
       await page.getByRole("button", { name: "进入定稿" }).click();
       const finalDlg = page.locator('dialog[open][aria-labelledby="final-title"]');
       await finalDlg.waitFor({ state: "visible", timeout: 8_000 });
+      await finalDlg.getByText(bodyText, { exact: true }).waitFor();
+      await finalDlg.getByText(`#闭环_${tag}`, { exact: true }).waitFor();
       await finalDlg.getByRole("button", { name: "保存并标记待发布" }).click();
       await finalDlg.waitFor({ state: "hidden", timeout: 10_000 });
 
       // Navigate to publish manager
-      await page.getByRole("link", { name: "前往发布管理" }).click();
+      await page.getByRole("navigation", { name: "工作区模块" }).getByRole("link", { name: "发布管理", exact: true }).click();
       await page.waitForURL(/\/workspace\/publish/, { timeout: 10_000 });
       await waitFor(async () => (await page.locator("main").innerText()).includes(titleText), 10_000);
 
+      await page.locator("main article").filter({ hasText: titleText }).getByRole("button", { name: "扫码发布", exact: true }).click();
       await auditEditorialPage(page, { expectedMode: "light", routeLabel: "publish-light" });
       await page.getByRole("dialog", { name: "扫码发布到小红书" }).getByRole("button", { name: "关闭弹窗", exact: true }).click();
       await page.getByRole("button", { name: "扫码发布", exact: true }).first().waitFor({ state: "visible" });

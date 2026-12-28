@@ -13,12 +13,12 @@ import { cleanNoteText } from "@/lib/library-labels";
 export function ExtensionGuide({ onClose, mode = "modal" }: { onClose: () => void; mode?: "modal" | "drawer" }) {
   const body = (
     <>
-      <p className={styles.helpText}>摘星 · 小红书采集（v2.1.0），支持 Chrome 114 及以上版本。</p>
+      <p className={styles.helpText}>摘星 · 小红书采集（v2.2.0），支持 Chrome 114 及以上版本。</p>
       <ol className={styles.captureSteps}>
         <li>下载并解压 ZIP，保留解压后的 <code>zhaixing-extension</code> 目录。</li>
         <li>在 Chrome 地址栏打开 <code>chrome://extensions</code>，开启右上角「开发者模式」，点击「加载已解压的扩展程序」并选择包含 <code>manifest.json</code> 的目录。</li>
         <li>保持在当前 Chrome 登录摘星；如连接线上地址或自定义端口，可在扩展右上角设置中修改「工作区地址」。</li>
-        <li>打开一篇小红书笔记详情页，点击扩展打开侧边栏，选择分类后点击「存入话题追踪」即可一键完成采集与入库。</li>
+        <li>打开一篇小红书笔记详情页，点击扩展打开侧边栏，选择分类后点击「存入话题追踪」。遇到缺图时，点击「重试」即可补存。</li>
       </ol>
       <div className={styles.actionsCenter}>
         <a download className={styles.downloadExtension} href="/rednoter-extension.zip">

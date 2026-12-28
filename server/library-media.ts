@@ -11,7 +11,7 @@ export const storedMediaRefSchema = z.object({
   size: z.number().int().nonnegative(),
   role: z.enum(["cover", "media", "file"]).optional(),
   filename: z.string().max(260).optional(),
-  originalUrl: z.string().max(1500).optional(),
+  originalUrl: z.string().max(2048).optional(),
 });
 
 export type StoredMediaRef = z.infer<typeof storedMediaRefSchema>;
@@ -174,7 +174,7 @@ export async function downloadXhsImagesToMedia(
               mime,
               size: bytes.length,
               role: idx === 0 ? "cover" : "media",
-              originalUrl: url.slice(0, 1500),
+              originalUrl: url.slice(0, 2048),
             };
           } catch {
             // Skip individual image download failure so valid note text is still preserved.

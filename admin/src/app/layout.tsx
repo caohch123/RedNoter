@@ -5,19 +5,19 @@ import "lxgw-wenkai-lite-webfont/lxgwwenkailite-regular.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: { default: "摘星后台", template: "%s · 摘星后台" },
+  title: { default: "摘星内容后台", template: "%s · 摘星内容后台" },
   robots: { index: false, follow: false },
 };
 
 export const viewport: Viewport = {
-  themeColor: "#141413",
+  themeColor: "#ffffff",
 };
 
-/** 摘星后台：独立的 Next.js 项目，单独的进程和端口（默认 3003），和官网通过接口通信 */
+/** 摘星官网内容管理后台：独立固定企业级视觉体系 */
 export default function RootLayout({ children }: LayoutProps<"/">) {
   return (
     <html lang="zh-CN" className="h-full antialiased">
-      <body className="min-h-full font-sans">{children}</body>
+      <body className="min-h-full bg-g-bg font-sans text-g-text">{children}</body>
     </html>
   );
 }

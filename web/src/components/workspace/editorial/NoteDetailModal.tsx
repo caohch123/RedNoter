@@ -1,6 +1,7 @@
 "use client";
 
-import { ChevronLeft, ChevronRight, ExternalLink, ImageIcon, X } from "lucide-react";
+import { NoteMediaStage } from "./NoteMediaStage";
+import { ExternalLink, X } from "lucide-react";
 import { useId, useState, type ReactNode } from "react";
 import { useOverlayLifecycle } from "./EditorialOverlays";
 import { ContentTag } from "./EditorialControls";
@@ -18,10 +19,10 @@ export interface NoteDetailModalProps {
   media?: string[];
   videoUrl?: string | null;
   sourceUrl?: string | null;
-  metaItems?: ReactNode;
   headerActions?: ReactNode;
   banner?: ReactNode;
   footer?: ReactNode;
+  flushFooter?: boolean;
   closeDisabled?: boolean;
   onTagClick?: (tag: string) => void;
 }
@@ -37,24 +38,6 @@ function safeExternalUrl(value?: string | null) {
   return null;
 }
 
-function StageImage({ src, alt }: { src: string; alt: string }) {
-  const [failed, setFailed] = useState(false);
-  return failed ? (
-    <div className={styles.noteMediaFallback} role="img" aria-label={`${alt}暂不可用`}>
-      <ImageIcon size={28} strokeWidth={1.5} aria-hidden="true" />
-      <span>图片暂不可用</span>
-    </div>
-  ) : (
-    // eslint-disable-next-line @next/next/no-img-element
-    <img
-      src={src}
-      alt={alt}
-      className={styles.noteMediaImg}
-      onError={() => setFailed(true)}
-    />
-  );
-}
-
 function NoteDetailModalInner({
   onClose,
   title,
@@ -64,10 +47,10 @@ function NoteDetailModalInner({
   media = [],
   videoUrl,
   sourceUrl,
-  metaItems,
   headerActions,
   banner,
   footer,
+  flushFooter,
   closeDisabled = false,
   onTagClick,
 }: Omit<NoteDetailModalProps, "open">) {
@@ -81,7 +64,6 @@ function NoteDetailModalInner({
   const hasStage = hasMedia || Boolean(videoUrl);
   const externalUrl = safeExternalUrl(sourceUrl);
   const cleanedContent = content ? cleanNoteText(content) : "";
-  const activeSrc = media[activeIndex] ?? "";
 
   return (
     <div
@@ -110,64 +92,7 @@ function NoteDetailModalInner({
         onClick={(event) => event.stopPropagation()}
       >
         {hasStage && (
-          <div className={styles.noteMediaStage}>
-            <div className={styles.noteMediaMain}>
-              {hasMedia ? (
-                <StageImage key={activeSrc} src={activeSrc} alt={`笔记图片 ${activeIndex + 1}`} />
-              ) : (
-                <video
-                  key={videoUrl ?? "video"}
-                  src={videoUrl ?? undefined}
-                  controls
-                  playsInline
-                  preload="metadata"
-                  className={styles.noteVideoPlayer}
-                />
-              )}
-              {media.length > 1 && (
-                <>
-                  <span className={styles.noteMediaCounter} aria-live="polite">
-                    {activeIndex + 1} / {media.length}
-                  </span>
-                  <button
-                    type="button"
-                    className={`${styles.noteMediaNav} ${styles.noteMediaPrev}`}
-                    aria-label="上一张"
-                    onClick={() => setRawIndex((activeIndex - 1 + media.length) % media.length)}
-                  >
-                    <ChevronLeft size={18} aria-hidden="true" />
-                  </button>
-                  <button
-                    type="button"
-                    className={`${styles.noteMediaNav} ${styles.noteMediaNext}`}
-                    aria-label="下一张"
-                    onClick={() => setRawIndex((activeIndex + 1) % media.length)}
-                  >
-                    <ChevronRight size={18} aria-hidden="true" />
-                  </button>
-                </>
-              )}
-            </div>
-            {media.length > 1 && (
-              <div className={styles.noteThumbStrip} role="tablist" aria-label="切换图片">
-                {media.map((src, index) => (
-                  <button
-                    key={src}
-                    type="button"
-                    role="tab"
-                    aria-selected={index === activeIndex}
-                    aria-label={`第 ${index + 1} 张图`}
-                    className={styles.noteThumbBtn}
-                    data-active={index === activeIndex || undefined}
-                    onClick={() => setRawIndex(index)}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img src={src} alt="" />
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
+          <NoteMediaStage media={media} videoUrl={videoUrl} activeIndex={activeIndex} onSelect={setRawIndex} />
         )}
 
         <div className={styles.noteContentPane}>
@@ -216,14 +141,8 @@ function NoteDetailModalInner({
             )}
           </div>
 
-          {metaItems && (
-            <div className={styles.noteStatsBar}>
-              <div className={styles.meta}>{metaItems}</div>
-            </div>
-          )}
-
           {(footer || externalUrl) && (
-            <footer className={styles.noteContentFooter}>
+            <footer className={styles.noteContentFooter} data-flush={flushFooter || undefined}>
               <div className={styles.noteFooterLeft}>
                 {externalUrl && (
                   <a className={styles.link} href={externalUrl} target="_blank" rel="noreferrer">

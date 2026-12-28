@@ -12,9 +12,11 @@ export const modelsApi = {
   /** GET /v1/creation/admin/models：已保存的各能力配置、默认预设、是否可写 */
   list: () => request<ModelProfilesResponse>(`${PREFIX}/admin/models`),
   /** PUT /v1/creation/admin/models/{kind}：保存某一能力的配置，成功返回新的配置 */
-  save: (kind: ModelCapability, input: ModelInput) =>
-    request<ModelProfile>(`${PREFIX}/admin/models/${kind}`, { method: "PUT", body: input }),
+  save: (kind: ModelCapability, input: ModelInput, testToken: string) =>
+    request<ModelProfile>(`${PREFIX}/admin/models/${kind}`, { method: "PUT", body: { ...input, testToken } }),
   /** POST /v1/creation/admin/models/{kind}/test：真实调用一次模型，只验证连通性 */
+  testDraft: (kind: ModelCapability, body: ModelInput) =>
+    request<ModelTestResult & { testToken?: string; elapsedMs: number }>(`${PREFIX}/admin/models/${kind}/test`, { method: "POST", body }),
   test: (kind: ModelCapability) =>
     request<ModelTestResult>(`${PREFIX}/admin/models/${kind}/test`, { method: "POST" }),
   /** POST /v1/creation/admin/models/{kind}/test-tools：探测工具往返，通过后才会开启工具模式 */

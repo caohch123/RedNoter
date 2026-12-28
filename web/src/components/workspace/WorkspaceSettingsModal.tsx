@@ -35,6 +35,11 @@ const CREATE_SUBTABS: { id: CreateSettingsSubTab; label: string }[] = [
 ];
 
 export function WorkspaceSettingsModal() {
+  const { settingsOpen } = useUserPreferences();
+  return settingsOpen ? <OpenSettingsModal /> : null;
+}
+
+function OpenSettingsModal() {
   const router = useRouter();
   const user = useCurrentUser();
   const {

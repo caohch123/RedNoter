@@ -1,0 +1,240 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>摘星彩蛋设计评审</title>
+<link rel="icon" href="art/brand.png">
+<style>
+:root{--berry:#a32243;--ink:#1c2028;--muted:#626672;--edge:#e5e6eb;--serif:'Noto Serif SC','Source Han Serif SC','Songti SC',STSong,serif}
+*{box-sizing:border-box}
+body{margin:0;font:15px/1.75 'PingFang SC','Noto Sans SC','Microsoft YaHei',sans-serif;color:var(--ink);background:#fafafb;-webkit-font-smoothing:antialiased}
+a,button{color:inherit;font:inherit;background:none;border:0;padding:0;cursor:pointer;text-decoration:none}
+button:focus-visible,a:focus-visible,summary:focus-visible{outline:3px solid #ad2d4d;outline-offset:3px;border-radius:3px}
+header{background:#fff;border-bottom:1px solid var(--edge)}
+.shell{width:min(1540px,92%);margin:0 auto}
+.head,.brand,nav,.side-link,.row,.tools,.cap,#options{display:flex;align-items:center}
+.head{height:80px;justify-content:space-between;gap:12px}
+.brand{gap:12px}
+.brand img{width:37px;height:37px}
+.brand strong{font:800 23px/1 var(--serif)}
+.brand span{border-left:1px solid #dddfe5;padding-left:15px;font-size:14px;line-height:18px;color:var(--muted)}
+nav{height:100%;gap:clamp(16px,2.8vw,50px)}
+nav button{height:100%;position:relative;display:flex;align-items:center;gap:8px;font-size:15px;white-space:nowrap}
+nav button i{font:italic 16px/1 Georgia,serif;color:#7a7d88}
+nav [aria-pressed=true]{color:var(--berry);font-weight:650}
+nav [aria-pressed=true]:after{content:'';position:absolute;left:0;right:0;bottom:-1px;height:3px;background:var(--berry)}
+nav [aria-pressed=true] i,button:hover,a:hover{color:var(--berry)}
+.side-link,.tools a{font-size:13px;gap:7px;color:#535762}
+.side-link:hover,.tools a:hover{color:var(--berry)}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.65;stroke-linecap:round;stroke-linejoin:round}
+main {padding:clamp(30px,4.8vh,60px) 0 30px}
+.spread{display:grid;grid-template-columns:minmax(0,1fr) clamp(316px,24vw,380px);gap:clamp(34px,3.6vw,72px)}
+figure{margin:0;min-width:0}
+#view{display:grid;aspect-ratio:1.6;width:100%;overflow:hidden;background:#fff;position:relative;cursor:zoom-in;box-shadow:0 1px 1px #17192509,0 12px 32px -17px #151c3222;border-radius:6px;isolation:isolate}
+#view:after{content:'';position:absolute;inset:0;border:1px solid #0000000b;border-radius:6px;pointer-events:none}
+#art{display:block;position:absolute;width:100%;height:100%;object-fit:contain}
+#view[data-kind=book]{background:#0a0c17}
+#view[data-kind=corner] #art{object-position:right bottom}
+#view[data-kind=corner]:before{content:"在海边等一颗星";position:absolute;left:6%;top:11%;color:#201f26;font:700 clamp(18px,2.05vw,38px)/1.1 var(--serif);letter-spacing:.02em;z-index:1}
+#view[data-kind=corner] .lines{display:block}
+.lines{position:absolute;top:23%;left:6%;font:400 clamp(12px,1.08vw,22px)/2 var(--serif);color:#37393e;text-align:left;display:none;z-index:1}
+#view[data-kind=chrome] #art{width:91%;height:100%;left:4.5%}
+#view[data-kind=seal] #art{width:100%;height:90%;top:5%}
+#zoomIcon{position:absolute;bottom:16px;right:16px;display:grid;place-items:center;width:38px;height:38px;border-radius:50%;color:white;background:#141a2d99;opacity:0;transition:opacity .18s}
+#view:hover #zoomIcon,#view:focus-visible #zoomIcon{opacity:1}
+.tools{justify-content:space-between;margin:21px 0 13px;gap:10px;flex-wrap:wrap}
+#options{gap:4px;padding:4px;background:#eeeff2;border-radius:9px;max-width:100%}
+#options button{font-size:13px;white-space:nowrap;padding:5px 14px;border-radius:6px;color:#535762}
+#options button:hover{color:var(--berry)}
+#options button[aria-pressed=true]{background:white;color:var(--ink);font-weight:600;box-shadow:0 1px 4px #151c321a}
+.tools a{display:flex;align-items:center;min-height:36px}
+.cap{font-size:13px;color:var(--muted);min-height:24px}
+aside{padding:2px 0}
+h1,h2,h3,p{margin:0}
+h1{font:750 clamp(33px,2.9vw,50px)/1.4 var(--serif);letter-spacing:.025em;margin:0 0 10px}
+.intro{font:500 clamp(17px,1.22vw,20px)/1.78 var(--serif);margin-bottom:25px;color:#393943;text-wrap:balance}
+h2{font-size:14px;font-weight:650;margin:0 0 6px}
+.critique{font-size:14px;line-height:1.9;color:#545866;text-wrap:pretty}
+.section{margin:0 0 20px}
+.note{padding-top:18px;border-top:1px solid #dfdfe4}
+.note h2{color:var(--berry)}
+.foot{border-top:1px solid #dfe0e5;margin-top:36px;padding-top:18px}
+summary{display:flex;justify-content:space-between;align-items:center;cursor:pointer;font-weight:550}
+summary::-webkit-details-marker{display:none}
+summary svg{transition:transform .15s}
+[open] summary svg{transform:rotate(180deg)}
+.details{display:grid;grid-template-columns:repeat(3,1fr);gap:36px;margin:24px 0}
+.details p{font-size:14px;line-height:1.9;color:var(--muted)}
+.about{display:flex;gap:16px;justify-content:space-between;align-items:baseline;font-size:12px;color:var(--muted);margin-top:19px;flex-wrap:wrap}
+.about a{text-decoration:underline;text-underline-offset:3px}
+dialog{background:#0b0e16;padding:0;border:0;inset:0;width:100%;height:100%;max-width:none;max-height:none;color:white}
+dialog::backdrop{background:#0b0e16}
+dialog[open]{display:grid;grid-template-rows:1fr 64px}
+dialog button:hover{color:#f7b4c2}
+dialog img{display:block;position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+#big{position:relative;width:100%;cursor:zoom-out}
+.row{justify-content:space-between;gap:14px;padding:0 4vw;font-size:14px}
+#close{display:flex;gap:8px;align-items:center;height:40px}
+@media(max-width:1150px){
+ .shell{width:93%}.head{height:70px}.brand span{display:none}
+ .spread{grid-template-columns:minmax(0,1fr) 30%;gap:3.5vw}
+ .critique{line-height:1.78}.intro{margin-bottom:18px}.section{margin-bottom:15px}.note{padding-top:14px}
+ #options button{padding:5px 10px}
+}
+@media(max-width:900px){
+ .spread{grid-template-columns:100%;gap:30px}main{padding:24px 0 28px}.shell{width:92%}
+ nav{gap:2vw}nav button{font-size:14px;gap:5px}nav button i{font-size:14px}.brand{gap:7px}.brand img{width:29px;height:29px}.brand strong{font-size:20px}
+ aside{max-width:700px}.details{grid-template-columns:1fr;gap:20px}.section{margin-bottom:18px}
+ .lines{font-size:max(11px,1.68vw)}#view[data-kind=corner]:before{font-size:max(15px,3.2vw)}
+}
+@media(max-width:720px){
+ .head{display:grid;grid-template-columns:1fr auto;align-content:space-between;height:auto;padding-top:15px;gap:8px}
+ nav{grid-row:2;grid-column:1/-1;justify-content:space-between;height:48px;gap:0}
+ .brand span{display:inline;padding-left:9px;font-size:12px}.side-link{font-size:12px}
+ nav button{font-size:13px;gap:3px}nav button i{font-size:12px}
+ .tools{margin:14px 0 7px;gap:5px}.tools a{font-size:12px}.tools svg{width:15px;height:15px}
+ #options{padding:3px;gap:1px}#options button{font-size:12px;padding:6px 8px}
+ .cap{font-size:12px}h1{font-size:30px}.spread{gap:21px}main{padding-top:18px}
+ .about{gap:6px}.foot{margin-top:20px}.note{padding-top:13px}
+}
+@media(max-width:445px){.tools a span{display:none}.tools a{padding:0 4px}.tools svg{width:19px;height:19px}#options button{font-size:12px;padding-inline:7px}#view[data-kind=corner] .lines{display:none}}
+@media(max-width:372px){nav button i{display:none}#options button{font-size:11px;padding:7px 4px}.shell{width:94%}.brand span{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header><div class="head shell">
+<div class="brand"><img src="art/brand.png" alt=""><strong>摘星</strong><span>彩蛋设计评审</span></div>
+<nav aria-label="选择彩蛋">
+<button data-effect="03"><i>03</i>灵感压印</button>
+<button data-effect="05"><i>05</i>液态镭射</button>
+<button data-effect="07"><i>07</i>纸下有鲸</button>
+<button data-effect="10"><i>10</i>万物成书</button>
+</nav>
+<a class="side-link" href="overview.png" target="_blank" rel="noopener"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>六图总览</a>
+</div></header>
+<main class="shell">
+<div class="spread">
+<figure>
+<button id="view" aria-label="放大当前图片">
+<img id="art" alt="">
+<span class="lines" aria-hidden="true">我去海边等一颗星，先看见的<br>却是它在海里的倒影。</span>
+<span id="zoomIcon"><svg viewBox="0 0 24 24"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6M7 10h6m-3-3v6"/></svg></span>
+</button>
+<div class="tools"><div id="options" role="group" aria-label="切换画面"></div>
+<a id="save" target="_blank" rel="noopener" aria-label="在新标签页打开原图"><svg viewBox="0 0 24 24"><path d="M10 4H5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h13a2 2 0 0 0 2-2v-5M14 3h7v7M21 3 10 14"/></svg><span>打开原图</span></a></div>
+<figcaption class="cap" id="caption" aria-live="polite"></figcaption>
+</figure>
+<aside>
+<h1 id="name"></h1><p class="intro" id="intro"></p>
+<section class="section"><h2>现版观察</h2><p class="critique" id="issue"></p></section>
+<section class="section"><h2>新版构想</h2><p class="critique" id="idea"></p></section>
+<section class="note"><h2>建议动效</h2><p class="critique" id="motion"></p></section>
+</aside>
+</div>
+<div class="foot">
+<details><summary>交互与前端实现建议<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></svg></summary>
+<div class="details">
+<section><h2>先保护写作和定稿</h2><p>现有画布允许点击穿透，关闭大场景时有误触底层按钮的风险。建议全屏书页接住首次点击，按 Esc 或开始输入就回到原光标。压印与镭射继续允许直接编辑，卷角避开底栏。</p></section>
+<section><h2>让人能再次找到彩蛋</h2><p>保留鼠标手势和隐藏入口。第一次发现后，在已有的创作设置里提供键盘和触屏可用的回看选项。沿用系统减少动态效果偏好，直接显示关键帧，并允许在回看时停留。</p></section>
+<section><h2>按可见范围绘制</h2><p>小彩蛋只更新标题和状态栏附近的像素。鲸身按可见海域缩放，纸雕按书脊、海浪、鲸和星轨分层。窄屏单独排版书页文字，避免整本书等比缩小后读不清。</p></section>
+</div>
+</details>
+<div class="about"><span>现版取自项目回归截图。新版为桌面端静态概念，动效时长为设计建议。</span><a href="prompts.md" target="_blank" rel="noopener">查看原画生成提示词</a></div>
+</div>
+</main>
+<dialog id="lightbox" aria-label="原图预览"><button id="big" aria-label="退出原图预览"><img alt="" id="full"></button><div class="row"><span id="which"></span><button id="close" autofocus><svg viewBox="0 0 24 24"><path d="M5 5l14 14M5 19 19 5"/></svg>关闭</button></div></dialog>
+<script>
+const entries={
+ "03":{
+ name:"灵感压印",intro:"写过八百字，停笔的地方留下一枚星印。",
+ issue:"手动输入超过 800 个非空白字符并保存后，每篇只触发一次。现版星印会随标题和滚动位置换地方，最小只有 16 像素。视线还在正文末尾时，很容易错过它。",
+ idea:"让四角星落在「已保存」和字数之间。凹印接住侧光，轨道露出一点金色，莓红只留在一个切面。正文和标题的排版都保持稳定。",
+ motion:"沿用约 1.5 秒的停笔判断。金线从字数旁滑入，星印压下后停留 1.2 秒，再淡回纸面。恢复输入时立即收起。",
+ frames:[
+ ["现版截图","current/03.png","右栏标题输入区右侧的小灰星是当前压印。","screen"],
+ ["新版整屏","frames/03.png","右栏底部的字数与保存状态共用一行，印记落在中间。正文为示例节选。","screen"],
+ ["压印细节","art/03.png","放大看纸面凹痕、局部烫金和莓红星芒。整屏示意中星印主体约 50 像素。","seal"]]},
+ "05":{
+ name:"液态镭射",intro:"指针擦过标题，最后一笔垂下一滴银墨。",
+ issue:"在 1.5 秒内横擦「稿纸画布」三趟才触发。窄栏字号只有 12.5 像素，局部笔画下坠约 4 像素，液滴半径不足 2 像素。缩小看时，笔画容易显得断裂。",
+ idea:"让字形站稳，把反光留在笔画内部。末笔牵出一条短弧，银滴悬在下方留白。整屏用清晰的原生文字，放大图用于确定箔面的颜色和高光。",
+ motion:"第一次反向擦动时先闪过一道细光，第三趟让银滴成形。指针改变方向时反光跟随，停下后用 0.6 秒回流，恢复原字色。",
+ frames:[
+ ["现版截图","current/05.png","右上方「稿纸画布」末字旁的闪光是当前效果。","screen"],
+ ["新版整屏","frames/05.png","右上方标题采用 16 像素原生字形，弧线和银滴留在字下，不挤动右侧控件。","screen"],
+ ["箔面细节","art/05.png","材质放大示意。深蓝墨色过渡到冷银和暖金，保留文字轮廓。","chrome"]]},
+ "07":{
+ name:"纸下有鲸",intro:"掀开稿纸一角，看一头鲸游向星光。",
+ issue:"在稿纸右下角横擦三趟后，水纹和巨大的鲸影铺到整个工作区。此时鲸身的设计长度约为卷角边长的 1.15 倍，主角容易被裁断，底部的定稿操作也被盖住。",
+ idea:"让海水停在纸下。把卷角下沿对齐到操作栏上方，沿卷边留一道浅金折光。为鲸尾留出约一成画幅，让视线顺着背上的星点落到鼻尖前的气泡。",
+ motion:"反向擦动时先起一个小卷边。向左上移动，卷角跟手拉开，约 1.6 秒内看清整条鲸。气泡升到折边时闪成四角星，随后合页。",
+ frames:[
+ ["现版截图","current/07.png","触发约 4.1 秒时的回归截图。鲸头刚进入右下角，水纹已覆盖整个工作区。","screen"],
+ ["新版整屏","frames/07.png","卷角限定在右侧稿纸内容区，底部操作保持可见。","screen"],
+ ["卷角细节","art/07.png","局部排版示意。点击图片可放大查看不含正文的卷角原画。","corner"]]},
+ "10":{
+ name:"万物成书",intro:"鲸从书脊跃起，轻触笔尖留下的星。",
+ issue:"现版把轨道、星图和纸雕并排展开，三处都在抢视线。整场 12 秒，纸雕到第 7.5 秒才升起，完全展开后只停留约 2 秒。",
+ idea:"一笔画星，鲸从书脊跃起。发现两项时展示相应痕迹，压印成为封面星徽，镭射化作贯穿书页的箔线。集齐三项后，鲸背与星轨依次闪光。",
+ motion:"建议全程 8 秒。前 2 秒画星成书，第 4 秒前展开纸雕，让鲸与星光相遇的画面停留 3 秒。最后 1 秒合上书，回到原稿。",
+ frames:[
+ ["现版终章","current/10.png","集齐三项后的现版回归截图，约在第 9.2 秒。","screen"],
+ ["封面","art/10-cover.png","画星后，轨迹收成一枚星徽。酒红布面和烫金书口沿用摘星的品牌色。","book"],
+ ["个性化书页","art/10-atlas.png","以发现压印和镭射为例。四角星连接两页，箔线把光引入右页星图。","book"],
+ ["完整终章","art/10.png","集齐压印、镭射与鲸后，三件收藏在同一幅立体纸雕里重逢。","book"]]}
+}
+const $=id=>document.getElementById(id)
+const nav=[...document.querySelectorAll('[data-effect]')]
+let key, selected
+function choose(idx){
+ const e=entries[key], [label,src,cap,kind]=e.frames[idx]
+ selected=idx
+ $('art').src=src
+ $('view').dataset.kind=kind
+ $('art').alt=e.name+' '+label
+ $('caption').textContent=cap
+ $('save').href=src
+ Array.from($('options').children).forEach((btn,i)=>btn.setAttribute('aria-pressed',String(idx===i)))
+}
+function setEffect(id){
+ key=id
+ const e=entries[id]
+ nav.forEach(btn=>btn.setAttribute('aria-pressed',String(btn.dataset.effect===id)))
+ for(const field of ['name','intro','issue','idea','motion'])$(field).textContent=e[field]
+ $('options').replaceChildren(...e.frames.map(([label],i)=>{
+  const btn=document.createElement('button')
+  btn.textContent=label
+  btn.onclick=()=>choose(i)
+  return btn
+ }))
+ choose(e.frames.length-1)
+}
+nav.forEach(btn=>btn.onclick=()=>setEffect(btn.dataset.effect))
+$('view').onclick=()=>{
+ $('full').src=$('art').src
+ $('full').alt=$('art').alt
+ $('which').textContent=$('full').alt
+ $('lightbox').showModal()
+}
+$('close').onclick=$('big').onclick=()=>$('lightbox').close()
+document.addEventListener('keydown',ev=>{
+ if($('lightbox').open||ev.altKey||ev.ctrlKey||ev.metaKey)return
+ if(ev.key==='ArrowRight'||ev.key==='ArrowLeft'){
+  ev.preventDefault()
+  const d=ev.key==='ArrowRight'?1:-1
+  if(ev.target.closest('nav')){
+   const n=nav[(nav.findIndex(btn=>btn.dataset.effect===key)+d+nav.length)%nav.length]
+   setEffect(n.dataset.effect)
+   n.focus()
+  }else{
+   const count=entries[key].frames.length
+   choose((selected+count+d)%count)
+   if(ev.target.closest('#options'))$('options').children[selected].focus()
+  }
+ }
+})
+setEffect(Object.hasOwn(entries,location.hash.slice(1))?location.hash.slice(1):'10')
+</script>
+</body></html>

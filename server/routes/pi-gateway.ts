@@ -2,19 +2,22 @@ import { randomUUID } from "node:crypto";
 import { Prisma } from "@prisma/client";
 import type { FastifyInstance, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import { db, env } from "./config.js";
-import { draftSchema } from "./domain.js";
-import { mediaBytes, storeMedia } from "./media.js";
-import { cardSpecSchema, renderCardsToPng, type CardSpec } from "./card-renderer.js";
-import { generationServices } from "./generation-health.js";
-import { piImageApprovalSchema, piImageBatchIdentity, piVideoApprovalSchema, piVideoIdentity } from "./pi/image-approval.js";
-import { hasMasterKey, latest } from "./model-settings.js";
-import { loadUserPreferences } from "./preferences.js";
-import { webSourceSchema } from "./web-search.js";
-import { noteForTurn, readTurnRecord, referenceFromAnalysis, referenceIdentity, turnForPrompt, validateCandidate, type PiTurnContext } from "./pi/turn.js";
-import { escapeLikeTerm, parseStoredMediaRefs, truncateCodePoints } from "./library-media.js";
-import { importMaterialIntentSchema, importSourceIntoDraft } from "./material-bridge.js";
-import { reserveCredits, settleCredits } from "./credits.js";
+import { db, env } from "../config.js";
+import { callRunner, runnerUrl, RunnerError } from "../pi-runner-client.js";
+import { draftSchema } from "../domain.js";
+import { mediaBytes, storeMedia } from "../media.js";
+import { cardSpecSchema, renderCardsToPng, type CardSpec } from "../card-renderer.js";
+import { generationServices } from "../generation-health.js";
+import { piImageApprovalSchema, piImageBatchIdentity, piVideoApprovalSchema, piVideoIdentity } from "../pi/image-approval.js";
+import { hasMasterKey, latest } from "../model-settings.js";
+import { loadUserPreferences } from "../preferences.js";
+import { webSourceSchema } from "../web-search.js";
+import { noteForTurn, readTurnRecord, referenceFromAnalysis, referenceIdentity, turnForPrompt, validateCandidate, type PiTurnContext } from "../pi/turn.js";
+import { escapeLikeTerm, parseStoredMediaRefs, truncateCodePoints } from "../library-media.js";
+import { importMaterialIntentSchema, importSourceIntoDraft } from "../material-bridge.js";
+import { reserveCredits, settleCredits } from "../credits.js";
+
+export { RunnerError };
 
 type Deps = {
   owner(req: FastifyRequest): Promise<string>;
@@ -56,30 +59,6 @@ async function persistPiOutcome(
     }
     return updated.count > 0;
   });
-}
-
-const runner = (path: string) => `${env.piRunnerUrl}${path}`;
-const headers = () => ({ "content-type": "application/json", "x-pi-runner-token": env.piRunnerToken });
-
-export class RunnerError extends Error {
-  constructor(readonly status: number, readonly code: string, message: string) { super(message); }
-}
-
-async function callRunner<T>(path: string, init?: { method?: string; body?: unknown; signal?: AbortSignal }): Promise<T> {
-  let response: Response;
-  try {
-    response = await fetch(runner(path), {
-      method: init?.method ?? "POST",
-      headers: headers(),
-      body: init?.body === undefined ? undefined : JSON.stringify(init.body),
-      signal: init?.signal,
-    });
-  } catch {
-    throw new RunnerError(503, "PI_RUNNER_UNAVAILABLE", "Pi 运行器暂时不可用，请稍后重试");
-  }
-  const data = await response.json().catch(() => null) as { message?: string; code?: string } | null;
-  if (!response.ok) throw new RunnerError(response.status, data?.code ?? "PI_RUNNER_ERROR", data?.message ?? "Pi 运行器返回错误");
-  return data as T;
 }
 
 async function ownedDraft(ownerId: string, id: string) {
@@ -783,7 +762,7 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     req.raw.on("close", () => controller.abort());
     let upstream: Response;
     try {
-      upstream = await fetch(runner(`/drafts/${id}/events?${params}`), {
+      upstream = await fetch(runnerUrl(`/drafts/${id}/events?${params}`), {
         headers: { "x-pi-runner-token": env.piRunnerToken, accept: "text/event-stream" },
         signal: controller.signal,
       });
@@ -858,7 +837,7 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     const id = draftParams(req);
     await ownedDraft(ownerId, id);
     const path = z.object({ path: z.string().min(1).max(500) }).parse(req.query).path;
-    const response = await fetch(runner(`/drafts/${id}/file?path=${encodeURIComponent(path)}`), {
+    const response = await fetch(runnerUrl(`/drafts/${id}/file?path=${encodeURIComponent(path)}`), {
       headers: { "x-pi-runner-token": env.piRunnerToken },
     });
     if (!response.ok) return reply.code(response.status).send({ code: "PI_FILE_ERROR", message: "无法读取工作区文件" });
@@ -877,30 +856,6 @@ export function registerPiGateway(app: FastifyInstance, deps: Deps) {
     if (csp) reply.header("content-security-policy", csp);
     return buffer;
   });
-}
-
-export async function syncFileToPiWorkspace(draftId: string, ownerId: string, path: string, bytes: Buffer): Promise<{
-  piSynced: boolean;
-  piPath?: string;
-  piNotice?: string;
-}> {
-  if (!env.piRunnerToken) {
-    return { piSynced: false, piNotice: "已保存到草稿工作区（Pi 运行器未配置同步令牌）" };
-  }
-  try {
-    await callRunner(`/drafts/${draftId}/files`, {
-      body: {
-        ownerId,
-        conflict: "overwrite",
-        files: [{ path, body: bytes.toString("base64") }],
-        emptyDirs: [],
-      },
-    });
-    return { piSynced: true, piPath: path };
-  } catch (error) {
-    const message = error instanceof Error ? error.message : "Pi 工作区暂未同步";
-    return { piSynced: false, piNotice: `已保存到草稿工作区，但暂未同步到 Pi 工作区：${message}` };
-  }
 }
 
 function forwardError(reply: FastifyReply, error: unknown) {

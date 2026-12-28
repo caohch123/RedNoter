@@ -19,6 +19,7 @@ const capturedPost = z.object({
 }).refine((post) => Boolean(post.title || post.content || post.urls.length), "采集结果没有可导入的内容");
 
 export const extensionCaptureSchema = z.object({
+  retryItemId: z.uuid().optional(),
   expectedOwnerId: z.uuid().optional(),
   categoryId: z.uuid().nullish(),
   watchId: z.uuid().nullish(),

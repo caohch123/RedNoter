@@ -1,37 +1,37 @@
-import { draftView, noteOf, noteEqual, parsePreviousNote, type DraftNoteSnapshot } from "./draft-view.js";
-import { orderedImages, publishPackage } from "./publish-package.js";
-import { registerIdentityRoutes, resolveWorkspaceIdentity, requireOperationsIdentity } from "./auth.js";
-import { registerCreditRoutes, reserveCredits, settleRunCredits, releaseDraftCredits } from "./credits.js";
-import { registerOperationsRoutes } from "./operations.js";
+import { draftView, noteOf, noteEqual, parsePreviousNote, type DraftNoteSnapshot } from "../draft-view.js";
+import { orderedImages, publishPackage } from "../publish-package.js";
+import { registerIdentityRoutes, resolveWorkspaceIdentity, requireOperationsIdentity } from "../auth.js";
+import { registerCreditRoutes, reserveCredits, settleRunCredits, releaseDraftCredits } from "../credits.js";
+import { registerOperationsRoutes } from "../operations.js";
 import { createHash, randomUUID, timingSafeEqual } from "node:crypto";
 import multipart from "@fastify/multipart";
 import { Prisma, type Draft, type Finalization, type Run } from "@prisma/client";
 import Fastify, { LogController, type FastifyRequest } from "fastify";
 import { z } from "zod";
-import { db, env } from "./config.js";
-import { capability, changedFields, checks, draftSchema, emptyDraft, exampleDraft, mediaKind, resolvePiStagePatch, resultSchema, submissionSchema } from "./domain.js";
-import { deleteMedia, imageType, mediaBytes, storeMedia } from "./media.js";
-import { fileRef, workspaceFiles } from "./workspace.js";
-import { capabilities, credentials, hasMasterKey, isAdmin, latest, modelInput, presets, profileView, saveProfile, status } from "./model-settings.js";
-import { downloadResult, testBailian } from "./bailian.js";
-import { piText, testPiTools, ContextLimitError, ModelOutputError } from "./model.js";
-import { findReferences, readAsset, readReference, sourceAvailability, SourceError } from "./sources.js";
-import { failRun, isPiCandidate } from "./writeback.js";
-import { logGeneration, withGenerationLog } from "./generation-log.js";
-import { closeGenerationProbe, generationReadiness, generationServices } from "./generation-health.js";
-import { registerPiGateway, RunnerError } from "./pi-gateway.js";
-import { referenceFromAnalysis } from "./pi/turn.js";
-import { webSourceSchema } from "./web-search.js";
-import { fetchXhsMediaImage, XhsError } from "./xhs.js";
-import { executeAnalyzeRun, safeXhsNoteId, upsertDraftWorkspaceFile } from "./reference-import.js";
-import { applyBriefDefaultsToDraft, loadUserPreferences, resetPreferencesSection, saveUserPreferences, userPreferencesSchema } from "./preferences.js";
-import { ApiError, conflict, invalid, mapMultipartUploadError, missing, sendMedia } from "./http-helpers.js";
-import { registerTopicRoutes } from "./routes/topics.js";
-import { registerMaterialRoutes } from "./routes/materials.js";
-import { registerMobileHandoffRoutes } from "./routes/mobile-handoff.js";
-import { registerCreationBridgeRoutes } from "./material-bridge.js";
-import { cancelActiveHandoffForFinalization, cancelActiveHandoffRemoteIfNeeded } from "./mobile-handoff.js";
-import { isTrustedExtensionOrigin } from "./extension-capture.js";
+import { db, env } from "../config.js";
+import { capability, changedFields, checks, draftSchema, emptyDraft, exampleDraft, mediaKind, resolvePiStagePatch, resultSchema, submissionSchema } from "../domain.js";
+import { deleteMedia, imageType, mediaBytes, storeMedia } from "../media.js";
+import { fileRef, workspaceFiles } from "../workspace.js";
+import { capabilities, resolveDraft, draftProof, credentials, hasMasterKey, isAdmin, latest, modelInput, presets, profileView, saveProfile, status } from "../model-settings.js";
+import { downloadResult, testBailian } from "../bailian.js";
+import { piText, testPiTools, ContextLimitError, ModelOutputError } from "../model.js";
+import { findReferences, readAsset, readReference, sourceAvailability, SourceError } from "../sources.js";
+import { failRun, isPiCandidate } from "../writeback.js";
+import { logGeneration, withGenerationLog } from "../generation-log.js";
+import { closeGenerationProbe, generationReadiness, generationServices } from "../generation-health.js";
+import { registerPiGateway, RunnerError } from "../routes/pi-gateway.js";
+import { referenceFromAnalysis } from "../pi/turn.js";
+import { webSourceSchema } from "../web-search.js";
+import { fetchXhsMediaImage, XhsError } from "../xhs.js";
+import { executeAnalyzeRun, safeXhsNoteId, upsertDraftWorkspaceFile } from "../reference-import.js";
+import { applyBriefDefaultsToDraft, loadUserPreferences, resetPreferencesSection, saveUserPreferences, userPreferencesSchema } from "../preferences.js";
+import { ApiError, conflict, invalid, mapMultipartUploadError, missing, sendMedia } from "../http-helpers.js";
+import { registerTopicRoutes } from "../routes/topics.js";
+import { registerMaterialRoutes } from "../routes/materials.js";
+import { registerMobileHandoffRoutes } from "../routes/mobile-handoff.js";
+import { registerCreationBridgeRoutes } from "../material-bridge.js";
+import { cancelActiveHandoffForFinalization, cancelActiveHandoffRemoteIfNeeded } from "../mobile-handoff.js";
+import { isTrustedExtensionOrigin } from "../extension-capture.js";
 
 const requestIdConflict = () => new ApiError(409, "REQUEST_ID_CONFLICT", "请求编号已用于不同内容，请重新提交");
 const idSchema = z.object({ id: z.uuid() });
@@ -225,10 +225,12 @@ api.put(`${prefix}/admin/models/:kind`, async (req) => {
   const adminId = await admin(req);
   const kind = z.object({ kind: capability }).parse(req.params).kind;
   const input = modelInput.parse(req.body);
+  const { testToken } = z.object({ testToken: z.string().max(100).default("") }).parse(req.body);
   try {
-    return profileView(await saveProfile(kind, input, adminId));
+    return profileView(await saveProfile(kind, input, adminId, testToken));
   } catch (error) {
     const messages: Record<string, string> = {
+      TEST_REQUIRED: "配置已变化或测试已过期，请重新测试后再应用。",
       MODEL_ADDRESS_DENIED: "该接入地址不在服务端允许范围内。",
       MODEL_CREDENTIAL_REQUIRED: "请录入此服务地址对应的 API Key。",
       MODEL_KEY_UNCONFIGURED: "请先在部署环境配置模型加密主密钥。",
@@ -240,23 +242,31 @@ api.put(`${prefix}/admin/models/:kind`, async (req) => {
   }
 });
 api.post(`${prefix}/admin/models/:kind/test`, async (req) => {
-  await admin(req);
+  const adminId = await admin(req);
   const kind = z.object({ kind: capability }).parse(req.params).kind;
   const profile = await latest(kind);
-  if (!profile) throw invalid("请先保存模型配置");
+  const draft = req.body === undefined ? null : modelInput.parse(req.body);
+  if (!draft && !profile) throw invalid("请先保存模型配置");
+  const started = Date.now();
   try {
-    const settings = credentials(profile);
+    const settings = draft ? await resolveDraft(kind, draft) : credentials(profile!);
+    let result: { ok: boolean; note: string };
     if (kind === "text" || kind === "vision") {
       const images = kind === "vision" ? [{
         type: "image" as const, mimeType: "image/png",
         data: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a1uoAAAAASUVORK5CYII=",
       }] : [];
-      await withGenerationLog({ traceId: req.id, profileId: profile.id, kind }, () =>
+      await withGenerationLog({ traceId: req.id, profileId: draft ? null : profile!.id, kind }, () =>
         piText(kind === "vision" ? "描述所附测试图片。" : "只回复 OK。", settings, images, "connection-test"));
-      return { ok: true, note: kind === "vision" ? "Pi 已收到视觉模型的真实回复。" : "Pi 已收到文字模型的真实回复。" };
+      result = { ok: true, note: kind === "vision" ? "Pi 已收到视觉模型的真实回复。" : "Pi 已收到文字模型的真实回复。" };
+    } else {
+      result = await testBailian(settings, !!draft);
     }
-    return await testBailian(settings);
-  } catch {
+    return { ...result, elapsedMs: Date.now() - started,
+      ...(draft && result.ok ? { testToken: draftProof(kind, adminId, profile?.id ?? null, settings) } : {}) };
+  } catch (error) {
+    if (error instanceof Error && error.message === "MODEL_ADDRESS_DENIED") throw invalid("该接入地址不在服务端允许范围内。");
+    if (error instanceof Error && error.message === "MODEL_CREDENTIAL_REQUIRED") throw invalid("请填写同一接口来源的密钥。");
     throw new ApiError(502, "MODEL_CONNECTION_ERROR", "连接失败。请检查接入地址、模型 ID、API Key 或空间权限。");
   }
 });

@@ -123,10 +123,11 @@ export function registerTier4Tests(registry) {
       await finDlg.getByRole("button", { name: "保存并标记待发布" }).click();
       await finDlg.waitFor({ state: "hidden", timeout: 10_000 });
 
-      await page.getByRole("link", { name: "前往发布管理" }).click();
+      await page.getByRole("navigation", { name: "工作区模块" }).getByRole("link", { name: "发布管理", exact: true }).click();
       await page.waitForURL(/\/workspace\/publish/, { timeout: 10_000 });
       await waitFor(async () => (await page.locator("main").innerText()).includes(finalTitle), 10_000);
 
+      await page.locator("main article").filter({ hasText: finalTitle }).getByRole("button", { name: "扫码发布", exact: true }).click();
       await page.getByRole("dialog", { name: "扫码发布到小红书" }).getByRole("button", { name: "关闭弹窗", exact: true }).click();
       await toggleThemeSidebar(page);
       await auditEditorialPage(page, { expectedMode: "dark", routeLabel: "S1-publish-dark" });

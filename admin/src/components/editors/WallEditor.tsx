@@ -3,7 +3,7 @@
 import { Heart } from "lucide-react";
 import { LIMITS } from "@site/validate";
 import { CollectionEditor } from "../CollectionEditor";
-import { newId } from "../ui";
+import { newId, Pill } from "../ui";
 import { PostFields } from "./PostFields";
 
 /** 首屏照片墙（轮播图） */
@@ -15,21 +15,18 @@ export function WallEditor() {
       headers={{ primary: "标题", secondary: "主题词" }}
       max={LIMITS.wall}
       noun="照片"
-      previewHref="/"
       primary={(p) => (
         <>
-          <p className="truncate text-[15px] font-medium text-ink-900">{p.title}</p>
-          <p className="mt-1 flex items-center gap-1 truncate text-xs text-ink-400">
+          <p className="truncate text-[13px] font-medium text-g-text">{p.title}</p>
+          <p className="mt-0.5 flex items-center gap-1 truncate text-xs text-g-secondary">
             {p.author}
-            <Heart className="ml-1.5 shrink-0" size={11} />
-            {p.likes}
+            <Heart className="ml-1.5 shrink-0 text-g-muted" size={11} />
+            <span className="font-mono tabular-nums">{p.likes}</span>
           </p>
         </>
       )}
       renderForm={(draft, update) => <PostFields draft={draft} update={update} />}
-      secondary={(p) => (
-        <span className="inline-block max-w-full truncate rounded-md bg-sand-100 px-2 py-1 text-xs text-ink-700">{p.topic}</span>
-      )}
+      secondary={(p) => <Pill tone="neutral">{p.topic}</Pill>}
       section="wall"
       thumb={(p) => p.image}
       title="首屏照片墙"

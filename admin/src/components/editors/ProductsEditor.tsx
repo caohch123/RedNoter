@@ -5,10 +5,7 @@ import { CollectionEditor } from "../CollectionEditor";
 import { ImageField } from "../MediaField";
 import { Field, newId, TextField } from "../ui";
 
-/**
- * 产品展示：官网「工作台一览」里的产品截图，让访客直观看到工作台长什么样。
- * 一张截图对应一个模块（AI 创作、话题追踪……），官网按顺序生成切换按钮；没有截图时官网不显示这一块。
- */
+/** 产品展示：官网「工作台一览」里的产品截图 */
 export function ProductsEditor() {
   return (
     <CollectionEditor
@@ -17,11 +14,10 @@ export function ProductsEditor() {
       headers={{ primary: "标题与介绍" }}
       max={LIMITS.products}
       noun="截图"
-      previewHref="/#workbench"
       primary={(p) => (
         <>
-          <p className="truncate text-[15px] font-medium text-ink-900">{p.title}</p>
-          <p className="mt-1 line-clamp-1 text-xs text-ink-400">{p.description}</p>
+          <p className="truncate text-[13px] font-medium text-g-text">{p.title}</p>
+          <p className="mt-0.5 line-clamp-1 text-xs text-g-secondary">{p.description}</p>
         </>
       )}
       renderForm={(draft, update) => (

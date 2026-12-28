@@ -56,6 +56,8 @@ import { CanvasDiffView } from "./CanvasDiffView";
 import { LibraryPicker } from "./LibraryPicker";
 import { MediaCarousel, type MediaSelection } from "./MediaCarousel";
 import { ResizableColumns } from "./ResizableColumns";
+import { StarEffects } from "./stars/StarEffects";
+import { FinalPreview } from "./FinalPreview";
 import { XhsPreview } from "./XhsPreview";
 import { briefPrompt } from "./pi/composer-draft";
 import { PiPanel, type PiPanelHandle } from "./pi/PiPanel";
@@ -901,7 +903,6 @@ function Editor({
   named,
   retrySave,
   final,
-  finalId,
   runs,
   hasCandidate,
   onApplyRun,
@@ -936,7 +937,6 @@ function Editor({
   named: boolean;
   retrySave: () => void;
   final: boolean;
-  finalId?: string | null;
   runs: Run[];
   hasCandidate: boolean;
   onApplyRun: (run: Run) => Promise<boolean>;
@@ -1003,7 +1003,7 @@ function Editor({
         <div className={styles.artifactTitleGroup}>
           <h2 tabIndex={-1} data-entry="editor">
             <FileText size={15} aria-hidden="true" />
-            <span>稿纸画布</span>
+            <span data-star-title className={styles.foilTitle}><b>稿纸画布</b></span>
           </h2>
         </div>
 
@@ -1053,7 +1053,7 @@ function Editor({
         </div>
       </header>
 
-      <div className={`${styles.panelBody} ${styles.artifactBody}`} data-zen={zenMode ? "true" : undefined}>
+      <div className={`${styles.panelBody} ${styles.artifactBody}`} data-star-sheet data-zen={zenMode ? "true" : undefined}>
         {viewMode === "preview" ? (
           <XhsPreview data={data} />
         ) : viewMode === "diff" ? (
@@ -1089,7 +1089,7 @@ function Editor({
               <label className={styles.docField}>
                 <span className={styles.docFieldHead}>
                   <span>标题</span>
-                  <small>{count(data.title)}/20</small>
+                  <small data-star-count>{count(data.title)}/20</small>
                 </span>
                 <div className={styles.docTitleRow}>
                   <input
@@ -1104,10 +1104,11 @@ function Editor({
               <label className={styles.docField}>
                 <span className={styles.docFieldHead}>
                   <span>正文</span>
-                  <small>{count(data.body)} 字</small>
+                  <small data-star-count>{count(data.body)} 字</small>
                 </span>
                 <textarea
                   className={styles.docBody}
+                  data-star-body
                   ref={body}
                   rows={10}
                   maxLength={12000}
@@ -1260,7 +1261,7 @@ function Editor({
 
       <footer className={styles.editorFoot}>
         {(reopenConflict || saveStatus || missing) && (
-          <div className={styles.saveInfo}>
+          <div className={styles.saveInfo} data-star-seal>
             {reopenConflict ? (
               <button type="button" className={styles.conflictChip} onClick={reopenConflict}>
                 待处理冲突
@@ -1273,6 +1274,14 @@ function Editor({
               </span>
             )}
             {missing && <p className={styles.actionHint} id={hintId}>{missing}</p>}
+            <div className={styles.sealRow} aria-hidden="true">
+              <span data-star-save>
+                {state === "已保存" && <Check size={13} strokeWidth={1.75} />}
+                {state}
+              </span>
+              <span data-seal-art />
+              <span data-star-count>{count(data.body)} 字</span>
+            </div>
           </div>
         )}
         <div className={styles.editorActions}>
@@ -1294,11 +1303,6 @@ function Editor({
             进入定稿
             <ChevronRight size={15} aria-hidden="true" />
           </button>
-          {finalId && (
-            <Link href={`/workspace/publish?preview=${encodeURIComponent(finalId)}`} className={styles.primary} style={{ textDecoration: "none" }}>
-              前往发布管理
-            </Link>
-          )}
         </div>
       </footer>
     </>
@@ -1757,6 +1761,16 @@ export function CreationWorkspace() {
 
   return (
     <main ref={workspace} className={`${styles.workspace} ${styles.creation}`} data-creation-theme>
+      {draft && (
+        <StarEffects
+          key={draft.id}
+          draftId={draft.id}
+          assistantBusy={assistantBusy}
+          blocked={busy || Boolean(work.conflict || work.review) || work.runs.some(active)}
+          saved={!work.dirty && work.state === "已保存"}
+          length={draft.data.body.length}
+        />
+      )}
       {work.error && !draftPrompt && !work.conflict && !work.review && (
         <div role="alert" className={styles.notice}>
           <CircleHelp size={17} aria-hidden="true" />
@@ -1858,7 +1872,6 @@ export function CreationWorkspace() {
                 busy={busy}
                 state={work.state}
                 final={Boolean(work.finalId)}
-                finalId={work.finalId}
                 named={Boolean(draft.name)}
                 retrySave={() => void work.sync()}
                 runs={work.runs}
@@ -2076,7 +2089,7 @@ export function CreationWorkspace() {
         </DraftDialog>
       )}
       <dialog
-        className={styles.dialog}
+        className={`${styles.dialog} ${styles.finalDialog}`}
         ref={review}
         aria-labelledby="final-title"
         onCancel={(event) => {
@@ -2091,20 +2104,19 @@ export function CreationWorkspace() {
           }
         }}
       >
-        {work.review && (
+        {work.review && draft && (
           <>
             <div className={styles.dialogHeading}>
               <h2 id="final-title">定稿检查</h2>
+              <span className={styles.finalSummary}>
+                {count(draft.data.body.trim())} 字 · {draft.data.tags.length} 个标签
+                {work.review.hasCover ? " · 已有封面" : " · 未添加封面"}
+              </span>
               <button type="button" className={styles.dialogClose} aria-label="关闭" disabled={busy} onClick={work.closeReview}>
                 <X size={17} aria-hidden="true" />
               </button>
             </div>
-            <p className={styles.finalTitle}>{draft?.data.title || "未命名笔记"}</p>
-            <p>
-              {count(draft?.data.body ?? "")} 字 · {draft?.data.tags.length ?? 0} 个标签 · {work.review.hasCover ? "已有封面" : "未添加封面"}
-              {work.review.imageCount > 0 ? ` · ${work.review.imageCount} 张配图` : ""}
-              {work.review.hasVideo ? " · 视频笔记" : ""}
-            </p>
+            <FinalPreview data={draft.data} kind={publishKind} />
             {mixed && (
               <fieldset className={styles.choices}>
                 <legend>定稿类型</legend>

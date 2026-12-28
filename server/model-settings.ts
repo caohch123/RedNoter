@@ -1,4 +1,4 @@
-import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
+import { createHmac, timingSafeEqual, createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import type { ModelProfile } from "@prisma/client";
 import { z } from "zod";
 import { db, env } from "./config.js";
@@ -68,7 +68,8 @@ export function profileView(profile: ModelProfile) {
     toolsVerified: profile.toolsVerified, hasCredential: Boolean(profile.encryptedKey) };
 }
 
-export async function saveProfile(kind: Capability, input: ModelInput, ownerId: string) {
+export async function resolveDraft(kind: Capability, input: ModelInput): Promise<Resolved> {
+  if (!hasMasterKey()) throw new Error("MODEL_KEY_UNCONFIGURED");
   const baseUrl = checkUrl(input.baseUrl, input.provider);
   if (kind !== "text" && kind !== "vision" && input.provider !== "bailian") throw new Error("MEDIA_PROVIDER_UNSUPPORTED");
   const prior = await latest(input.credentialFrom ?? kind);
@@ -77,10 +78,36 @@ export async function saveProfile(kind: Capability, input: ModelInput, ownerId: 
   if (!key) throw new Error("MODEL_CREDENTIAL_REQUIRED");
   const previousWindow = reused?.capability === kind && reused.modelId === input.modelId && reused.baseUrl === baseUrl
     ? reused.contextWindow : null;
+  return { provider: input.provider, modelId: input.modelId, baseUrl, apiKey: key, vision: kind === "vision",
+    contextWindow: kind === "text" || kind === "vision" ? input.contextWindow === undefined ? previousWindow : input.contextWindow : null };
+}
+
+// Bind the test to the resolved credential, operator and current live revision. Never persist draft secrets.
+export function draftProof(kind: Capability, ownerId: string, revision: string | null, settings: Resolved, now = Date.now()) {
+  const signature = createHmac("sha256", masterKey())
+    .update(JSON.stringify(["model-probe-v1", now, ownerId, kind, revision, settings])).digest("hex");
+  return now + "." + signature;
+}
+
+export function verifyDraftProof(token: string, kind: Capability, ownerId: string, revision: string | null, settings: Resolved) {
+  const timestamp = Number(token.split(".")[0]);
+  const age = Date.now() - timestamp;
+  const expected = Buffer.from(draftProof(kind, ownerId, revision, settings, timestamp));
+  const actual = Buffer.from(token);
+  if (!Number.isSafeInteger(timestamp) || age < 0 || age > 600_000 ||
+      actual.length !== expected.length || !timingSafeEqual(actual, expected)) throw new Error("TEST_REQUIRED");
+}
+
+export async function saveProfile(kind: Capability, input: ModelInput, ownerId: string, token: string) {
+  const settings = await resolveDraft(kind, input);
+  const { baseUrl, apiKey: key } = settings;
   return db.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtextextended(${"model:" + kind}, 0))`;
+    const live = await tx.modelProfile.findFirst({ where: { capability: kind }, orderBy: { version: "desc" } });
+    verifyDraftProof(token, kind, ownerId, live?.id ?? null, settings);
     const profile = await tx.modelProfile.create({ data: {
       capability: kind, provider: input.provider, modelId: input.modelId, baseUrl,
-      contextWindow: kind === "text" || kind === "vision" ? input.contextWindow === undefined ? previousWindow : input.contextWindow : null,
+      contextWindow: settings.contextWindow,
       encryptedKey: seal(key, baseUrl), updatedBy: ownerId,
     } });
     await recordAudit(tx, { actorId: ownerId, action: "models.update", targetType: "model-profile", targetId: profile.id,

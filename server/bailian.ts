@@ -77,11 +77,14 @@ export async function getBailian(profile: Resolved, taskId: string) {
   return { status: output?.task_status, url, statusCode: response.status, code, requestId };
 }
 
-export async function testBailian(profile: Resolved) {
+export async function testBailian(profile: Resolved, draft = false) {
   const response = await request(profile, "models");
   if (!response.ok) throw new Error("百炼不接受当前地址或密钥");
   const data = await response.json() as { data?: { id?: string }[]; output?: { models?: { model_id?: string }[] } };
   const models = data.data?.map((m) => m.id) ?? data.output?.models?.map((m) => m.model_id);
+  if (draft && !models?.includes(profile.modelId)) {
+    return { ok: false, note: "模型目录未返回此标识，请检查模型名称、接入地址和权限。" };
+  }
   return { ok: true, note: models?.includes(profile.modelId)
     ? "连接成功，目录中有此模型。"
     : "目录连接通过。请从创作页生成一次，确认这个模型的权限。" };

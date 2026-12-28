@@ -7,7 +7,6 @@ type Drag = { id: string; pointerId: number; original: string };
 
 /**
  * 可拖动排序的列表：按住左侧手柄上下拖动，松手后保存；手柄获得焦点时也能用 ↑ ↓ 键移动。
- * 用 Pointer Events 实现，鼠标和手机触摸都能拖。
  */
 export function SortableRows<T extends { id: string }>({
   items,
@@ -22,7 +21,6 @@ export function SortableRows<T extends { id: string }>({
 }) {
   const listRef = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  // 拖动中的顺序同时放在 ref 里：松手时直接读 ref，不会因为渲染还没跟上而少算一步
   const order = useRef<T[] | null>(null);
   const [preview, setPreview] = useState<T[] | null>(null);
   const [draggingId, setDraggingId] = useState<string | null>(null);
@@ -42,7 +40,6 @@ export function SortableRows<T extends { id: string }>({
   function move(e: PointerEvent<HTMLButtonElement>) {
     const current = drag.current;
     if (!current || current.pointerId !== e.pointerId || !listRef.current) return;
-    // 拖到窗口上下边缘时自动滚动
     if (e.clientY < 90) window.scrollBy(0, -14);
     else if (e.clientY > window.innerHeight - 90) window.scrollBy(0, 14);
 
@@ -73,7 +70,7 @@ export function SortableRows<T extends { id: string }>({
     order.current = null;
     setDraggingId(null);
     setPreview(null);
-    if (result && key(result) !== current.original) onReorder(result);
+    if (e.type === "pointerup" && result && key(result) !== current.original) onReorder(result);
   }
 
   function keyMove(e: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -91,30 +88,38 @@ export function SortableRows<T extends { id: string }>({
       {shown.map((item, index) => (
         <div
           key={item.id}
-          className={`relative transition-[background-color,box-shadow] [&+&]:border-t [&+&]:border-ink-900/[0.07] ${
-            draggingId === item.id ? "z-10 bg-white shadow-float ring-1 ring-ink-900/10" : draggingId ? "" : "hover:bg-paper/70"
+          className={`relative transition-colors [&+&]:border-t [&+&]:border-g-divider ${
+            draggingId === item.id
+              ? "z-10 bg-white shadow-g-dialog ring-1 ring-g-primary/40"
+              : draggingId
+                ? ""
+                : "hover:bg-g-bg"
           }`}
           data-row-id={item.id}
         >
           {renderRow(
             item,
-            <button
-              // 保存中用 aria-disabled 而不是 disabled：按钮被禁用会丢掉键盘焦点，用方向键连续移动时就断了
-              aria-disabled={disabled || undefined}
-              aria-label={`拖动调整第 ${index + 1} 条的顺序，也可以用上下方向键`}
-              className={`grid h-9 w-7 shrink-0 touch-none place-items-center rounded-md text-ink-400 transition hover:bg-ink-900/[0.05] hover:text-ink-700 aria-disabled:cursor-progress aria-disabled:opacity-40 ${
-                draggingId === item.id ? "cursor-grabbing text-ink-900" : "cursor-grab"
-              }`}
-              onKeyDown={(e) => keyMove(e, index)}
-              onLostPointerCapture={end}
-              onPointerCancel={end}
-              onPointerDown={(e) => start(e, item.id)}
-              onPointerMove={move}
-              onPointerUp={end}
-              type="button"
-            >
-              <GripVertical size={18} />
-            </button>,
+            <div className="flex w-12 shrink-0 items-center justify-center gap-0.5">
+              <button
+                aria-disabled={disabled || undefined}
+                aria-label={`拖动调整第 ${index + 1} 条的顺序，也可以用上下方向键`}
+                className={`grid h-7 w-6 shrink-0 touch-none place-items-center rounded-[4px] text-g-muted transition hover:bg-g-hover hover:text-g-text focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-g-primary aria-disabled:cursor-progress aria-disabled:opacity-40 ${
+                  draggingId === item.id ? "cursor-grabbing text-g-primary" : "cursor-grab"
+                }`}
+                onKeyDown={(e) => keyMove(e, index)}
+                onLostPointerCapture={end}
+                onPointerCancel={end}
+                onPointerDown={(e) => start(e, item.id)}
+                onPointerMove={move}
+                onPointerUp={end}
+                type="button"
+              >
+                <GripVertical size={15} />
+              </button>
+              <span className="font-mono text-[11px] tabular-nums text-g-muted">
+                {String(index + 1).padStart(2, "0")}
+              </span>
+            </div>,
             index,
           )}
         </div>

@@ -6,7 +6,7 @@ import { parseStoredMediaRefs } from "./library-media.js";
 import { deleteMedia, imageType, mediaBytes, storeMedia } from "./media.js";
 import { generate } from "./model.js";
 import { credentials, hasMasterKey, latest } from "./model-settings.js";
-import { syncFileToPiWorkspace } from "./pi-gateway.js";
+import { syncFileToPiWorkspace } from "./pi-runner-client.js";
 import { fileRef, type FileRef } from "./workspace.js";
 import { fetchXhsMediaImage } from "./xhs.js";
 

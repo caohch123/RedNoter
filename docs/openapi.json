@@ -23,6 +23,8 @@
                 "properties": {
                   "categoryId": { "type": ["string", "null"], "format": "uuid" },
                   "watchId": { "type": ["string", "null"], "format": "uuid" },
+                  "expectedOwnerId": { "type": "string", "format": "uuid" },
+                  "retryItemId": { "type": "string", "format": "uuid", "description": "补图时传入已保存条目的 ID、expectedOwnerId 和单条原始 posts。只补缺图，不改正文和分类。" },
                   "posts": {
                     "type": "array",
                     "minItems": 1,
@@ -47,7 +49,7 @@
           }
         },
         "responses": {
-          "200": { "description": "results 中逐条返回 item、是否新增 created 和图片失败数 imagesFailed" },
+          "200": { "description": "results 中逐条返回 item、是否新增 created 、图片失败数 imagesFailed 和从 0 开始的未下载图片序号 failedIndices" },
           "400": { "description": "采集结果格式无效" },
           "401": { "description": "未登录工作区" },
           "404": { "description": "分类或追踪关键词不存在，或不属于当前账号" }
@@ -2138,7 +2140,7 @@
     },
     "/v1/creation/admin/models/{kind}": {
       "put": {
-        "summary": "管理员保存或轮换模型配置",
+        "summary": "管理员应用已测试的模型配置",
         "security": [
           {
             "session": []
@@ -2166,7 +2168,10 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/ModelSettingsInput"
+                "allOf": [
+                  { "$ref": "#/components/schemas/ModelSettingsInput" },
+                  { "type": "object", "required": ["testToken"], "properties": { "testToken": { "type": "string", "description": "本账号使用相同配置通过测试后取得的凭据，有效期 10 分钟" } } }
+                ]
               }
             }
           }
@@ -2247,7 +2252,11 @@
     },
     "/v1/creation/admin/models/{kind}/test": {
       "post": {
-        "summary": "管理员测试已保存配置",
+        "summary": "测试当前配置或未保存的草稿",
+        "requestBody": {
+          "description": "无请求体时测试当前配置。有请求体时验证草稿，文字和视觉调用模型，图片和视频核对服务商目录。",
+          "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ModelSettingsInput" } } }
+        },
         "security": [
           {
             "session": []
@@ -2278,6 +2287,8 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "testToken": { "type": "string", "description": "仅草稿测试通过时返回" },
+                    "elapsedMs": { "type": "integer" },
                     "ok": {
                       "type": "boolean"
                     },

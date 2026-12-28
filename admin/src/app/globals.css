@@ -1,52 +1,79 @@
 @import "tailwindcss";
 
 /*
- * 摘星后台：沿用官网的配色和字体（web/src/app/globals.css），只保留后台用得到的部分。
- * 改官网主题时这里也同步改一下。
+ * 摘星 · 官网内容管理后台
+ * Google Cloud / Workspace Admin 企业级视觉体系 + W3C WCAG 2.2 AA
  */
 @theme {
-  --color-brand-50: #fff1f3;
-  --color-brand-100: #ffe2e7;
-  --color-brand-200: #ffc7d1;
-  --color-brand-300: #ff9bac;
-  --color-brand-400: #ff6b85;
-  --color-brand-500: #f44464;
-  --color-brand-600: #dc2749;
-  --color-brand-700: #b91c3f;
+  /* Google Enterprise Neutral Surfaces */
+  --color-g-bg: #f5f7fb;
+  --color-g-login: #f0f4f9;
+  --color-g-surface: #ffffff;
+  --color-g-hover: #f1f3f4;
+  --color-g-border: #d5deea;
+  --color-g-divider: #e2e8f0;
 
-  --color-paper: #faf9f5;
-  --color-sand-100: #f0eee6;
-  --color-sand-200: #e8e6dc;
-  --color-sand-300: #d6d3c7;
-  --color-ink-900: #141413;
-  --color-ink-700: #3d3d3a;
-  --color-ink-500: #5e5d59;
-  --color-ink-400: #87867f;
+  /* Google Enterprise Primary Blue */
+  --color-g-primary: #1555c7;
+  --color-g-primary-hover: #1557b0;
+  --color-g-primary-soft: #eaf2ff;
+  --color-g-primary-text: #164ca7;
 
-  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
+  /* Google Enterprise Ink */
+  --color-g-text: #192941;
+  --color-g-secondary: #526279;
+  --color-g-muted: #5f6b7b;
+
+  /* Google Semantic Status */
+  --color-g-ok: #137333;
+  --color-g-ok-dot: #1e8e3e;
+  --color-g-ok-bg: #e6f4ea;
+  --color-g-err: #c5221f;
+  --color-g-err-dot: #d93025;
+  --color-g-err-bg: #fce8e6;
+  --color-g-warn: #8e490a;
+  --color-g-warn-dot: #f9ab00;
+  --color-g-warn-bg: #fef7e0;
+  --color-g-snackbar: #323232;
+
+  /* Compatibility aliases */
+  --color-brand-400: #e53955;
+  --color-brand-500: #d81b60;
+
+  /* Typography */
+  --font-sans: "Google Sans Text", "Roboto", -apple-system, BlinkMacSystemFont, "Segoe UI", "PingFang SC",
     "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
   --font-serif: "Newsreader Variable", "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong",
     "Microsoft YaHei", serif;
+  --font-mono: "Roboto Mono", "JetBrains Mono", "Cascadia Code", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --font-hand: "LXGW WenKai Lite", "Kaiti SC", "STKaiti", "KaiTi", serif;
 
-  --shadow-card: 0 1px 1px rgba(60, 42, 24, 0.05), -2px 3px 8px rgba(60, 42, 24, 0.05),
-    -8px 16px 34px -14px rgba(60, 42, 24, 0.25);
-  --shadow-float: 0 1px 2px rgba(60, 42, 24, 0.07), -4px 10px 22px -6px rgba(60, 42, 24, 0.14),
-    -14px 34px 64px -24px rgba(60, 42, 24, 0.38);
+  /* Restrained Elevation (dialogs / snackbars / dragged row only) */
+  --shadow-g-dialog: 0 12px 32px rgba(0, 0, 0, 0.18), 0 2px 6px rgba(0, 0, 0, 0.08);
+  --shadow-g-snackbar: 0 4px 12px rgba(0, 0, 0, 0.22);
 
-  --default-transition-duration: 220ms;
-  --default-transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  --default-transition-duration: 150ms;
+  --default-transition-timing-function: cubic-bezier(0.2, 0, 0, 1);
 
-  --animate-fade-in: fadeIn 0.35s ease-out both;
+  --animate-fade-in: gFadeIn 0.18s ease-out both;
 
-  @keyframes fadeIn {
+  @keyframes gFadeIn {
     from {
       opacity: 0;
-      transform: translateY(8px);
+      transform: translateY(4px);
     }
     to {
       opacity: 1;
       transform: none;
+    }
+  }
+
+  @keyframes gShimmer {
+    0% {
+      background-position: 200% 0;
+    }
+    100% {
+      background-position: -200% 0;
     }
   }
 }
@@ -54,22 +81,21 @@
 html {
   color-scheme: light;
   scrollbar-gutter: stable;
+  scroll-behavior: smooth;
 }
 
-/* 弹窗打开时锁住背后的页面 */
 html:has(dialog[open]) {
   overflow: hidden;
 }
 
-/* 弹窗的打开 / 关闭过渡：淡入并轻微上浮 */
 dialog {
   opacity: 0;
-  transform: translateY(10px) scale(0.98);
+  transform: translateY(6px);
   transition:
-    opacity 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    transform 0.28s cubic-bezier(0.22, 1, 0.36, 1),
-    overlay 0.28s allow-discrete,
-    display 0.28s allow-discrete;
+    opacity 0.18s cubic-bezier(0.2, 0, 0, 1),
+    transform 0.18s cubic-bezier(0.2, 0, 0, 1),
+    overlay 0.18s allow-discrete,
+    display 0.18s allow-discrete;
 }
 dialog[open] {
   opacity: 1;
@@ -78,32 +104,28 @@ dialog[open] {
 @starting-style {
   dialog[open] {
     opacity: 0;
-    transform: translateY(14px) scale(0.97);
+    transform: translateY(6px);
   }
 }
 dialog::backdrop {
-  background-color: rgb(20 20 19 / 0);
-  backdrop-filter: blur(0);
+  background-color: rgb(0 0 0 / 0);
   transition:
-    background-color 0.28s ease-out,
-    backdrop-filter 0.28s ease-out,
-    overlay 0.28s allow-discrete,
-    display 0.28s allow-discrete;
+    background-color 0.18s ease-out,
+    overlay 0.18s allow-discrete,
+    display 0.18s allow-discrete;
 }
 dialog[open]::backdrop {
-  background-color: rgb(20 20 19 / 0.45);
-  backdrop-filter: blur(4px);
+  background-color: rgb(0 0 0 / 0.36);
 }
 @starting-style {
   dialog[open]::backdrop {
-    background-color: rgb(20 20 19 / 0);
-    backdrop-filter: blur(0);
+    background-color: rgb(0 0 0 / 0);
   }
 }
 
 body {
-  background-color: var(--color-paper);
-  color: var(--color-ink-900);
+  background-color: var(--color-g-bg);
+  color: var(--color-g-text);
   text-rendering: optimizeLegibility;
   font-kerning: normal;
 }
@@ -113,25 +135,41 @@ body {
   h2,
   h3 {
     font-feature-settings: "palt" 1, "kern" 1;
-    text-wrap: balance;
-  }
-  p {
-    text-wrap: pretty;
   }
 }
 
-/* Edge 会给密码框自带一个「显示密码」按钮，和我们自己的重复了，隐藏掉 */
 input::-ms-reveal,
 input::-ms-clear {
   display: none;
 }
 
 ::selection {
-  background: var(--color-brand-100);
-  color: var(--color-ink-900);
+  background: var(--color-g-primary-soft);
+  color: var(--color-g-primary-text);
 }
 
-/* 纸面颗粒感 */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #dadce0;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #bdc1c6;
+}
+
+@utility g-shimmer {
+  background: linear-gradient(90deg, #f1f3f4 25%, #f8f9fa 50%, #f1f3f4 75%);
+  background-size: 200% 100%;
+  animation: gShimmer 1.5s infinite linear;
+}
+
+/* 信纸颗粒（仅用于「一封信」官网预览） */
 @utility grain {
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http:%2F%2Fwww.w3.org%2F2000%2Fsvg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 .08 0 0 0 0 .08 0 0 0 0 .07 0 0 0 .55 0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.09'/%3E%3C/svg%3E");
   background-size: 220px 220px;
@@ -145,11 +183,38 @@ input::-ms-clear {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
   *,
   *::before,
   *::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
+  }
+}
+
+@layer base {
+  :focus-visible {
+    outline: 2px solid var(--color-g-primary);
+    outline-offset: 2px;
+  }
+
+  main :is(button, a):focus-visible {
+    outline-offset: -2px;
+  }
+
+  main :is(input, textarea, select) {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 639px) {
+  main button:not([role="radio"], [role="switch"], .absolute) {
+    min-height: 36px;
+  }
+  main input:not([type="checkbox"], [type="radio"]), main textarea, main select {
+    font-size: 16px;
   }
 }

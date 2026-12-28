@@ -3,14 +3,14 @@
 import { LIMITS } from "@site/validate";
 import { useAdmin } from "../AdminContext";
 import { CollectionEditor } from "../CollectionEditor";
-import { newId, TextField } from "../ui";
+import { newId, Pill, TextField } from "../ui";
 
 /** 热门话题：首屏下方的两行话题带，前一半在第一行，后一半在第二行 */
 export function TopicsEditor() {
   const { content } = useAdmin();
   const topics = content?.topics ?? [];
   const firstRow = Math.ceil(topics.length / 2);
-  const rowOf = (id: string) => (topics.findIndex((t) => t.id === id) < firstRow ? "第一行 · 衬线字" : "第二行 · 手写字");
+  const isFirst = (id: string) => topics.findIndex((t) => t.id === id) < firstRow;
 
   return (
     <CollectionEditor
@@ -19,12 +19,15 @@ export function TopicsEditor() {
       headers={{ primary: "话题", secondary: "位置" }}
       max={LIMITS.topics}
       noun="话题"
-      previewHref="/"
-      primary={(t) => <p className="truncate font-serif text-[17px] text-ink-900">{t.label}</p>}
+      primary={(t) => <p className="truncate text-[14px] font-medium text-g-text">#{t.label}</p>}
       renderForm={(draft, update) => (
         <TextField label="话题" max={12} onChange={(label) => update({ label })} placeholder="例如：通勤穿搭" value={draft.label} />
       )}
-      secondary={(t) => <span className="text-xs text-ink-500">{rowOf(t.id)}</span>}
+      secondary={(t) => (
+        <Pill tone={isFirst(t.id) ? "info" : "neutral"}>
+          {isFirst(t.id) ? "第一行 · 衬线字" : "第二行 · 手写字"}
+        </Pill>
+      )}
       section="topics"
       title="热门话题"
     />

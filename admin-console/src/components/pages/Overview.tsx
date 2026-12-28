@@ -1,145 +1,178 @@
 "use client";
 
-import { useCallback } from "react";
-import { LayoutGrid, ShieldCheck, Sparkles, Users } from "lucide-react";
+import Link from "next/link";
+import { useCallback, useState } from "react";
+import { ArrowUpRight, CheckCircle2, ChevronRight, RefreshCw, Users } from "lucide-react";
 import { directoryApi } from "@/lib/api/admin";
 import { ApiError } from "@/lib/api/client";
 import { modelsApi } from "@/lib/api/creation";
-import type { DirectoryUser, ModelProfilesResponse } from "@/lib/api/types";
+import type { ModelCapability } from "@/lib/api/types";
 import { useConsole } from "../ConsoleContext";
 import { useAsyncData } from "../use-async-data";
-import { EmptyRow, PageHeader, Panel, PanelHead, Pill, Spinner } from "../ui";
+import { btn, PageHeader, Panel, PanelHead, Pill, SkeletonRows } from "../ui";
+import { CAPABILITIES, CAPABILITY_META, modelStatus, supportsTools } from "./model-status";
 
-const CAPABILITIES = ["text", "vision", "cover", "textToVideo", "imageToVideo"] as const;
-const LABELS: Record<(typeof CAPABILITIES)[number], string> = {
-  text: "文字对话",
-  vision: "视觉理解",
-  cover: "封面图",
-  textToVideo: "文生视频",
-  imageToVideo: "图生视频",
-};
+async function read<T>(promise: Promise<T>) {
+  try {
+    return { value: await promise, error: "" };
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) throw e;
+    return { value: null, error: e instanceof ApiError ? e.message : "暂时无法读取" };
+  }
+}
 
-type Overview = {
-  users: DirectoryUser[] | null;
-  models: ModelProfilesResponse | null;
-  usersError: string;
-  modelsError: string;
-};
-
-const text = (failure: unknown) =>
-  failure instanceof ApiError ? failure.message : "请求失败，请稍后再试";
-
-/** 概览：注册用户与模型配置的实时汇总 */
 export function Overview() {
-  const { requireLogin } = useConsole();
-
-  const load = useCallback(async (): Promise<Overview> => {
-    const [users, models] = await Promise.allSettled([directoryApi.list(), modelsApi.list()]);
-    if (users.status === "rejected" && users.reason instanceof ApiError && users.reason.status === 401) throw users.reason;
-    return {
-      users: users.status === "fulfilled" ? users.value : null,
-      models: models.status === "fulfilled" ? models.value : null,
-      usersError: users.status === "rejected" ? text(users.reason) : "",
-      modelsError: models.status === "rejected" ? text(models.reason) : "",
-    };
+  const { requireLogin, user } = useConsole();
+  const deferredKey = `zx_ops_deferred_${user.id}`;
+  const [deferred, setDeferred] = useState<ModelCapability[]>(() => {
+    try {
+      const saved = sessionStorage.getItem(deferredKey)?.split(",") ?? [];
+      return CAPABILITIES.filter((kind) => saved.includes(kind));
+    } catch {
+      return [];
+    }
+  });
+  function toggleDeferred(kind: ModelCapability) {
+    const next = deferred.includes(kind) ? deferred.filter((item) => item !== kind) : [...deferred, kind];
+    setDeferred(next);
+    try {
+      sessionStorage.setItem(deferredKey, next.join(","));
+    } catch {
+      // 浏览器禁用存储时仍保留当前页面的选择。
+    }
+  }
+  const [showOptional, setShowOptional] = useState(false);
+  const load = useCallback(async () => {
+    const [users, models] = await Promise.all([read(directoryApi.list()), read(modelsApi.list())]);
+    return { users, models, time: new Date() };
   }, []);
-
   const { data, error, loading, reload } = useAsyncData(load, requireLogin);
-
-  const configured = data?.models ? data.models.profiles.filter((profile) => profile.hasCredential).length : null;
-  const verified = data?.models ? data.models.profiles.filter((profile) => profile.toolsVerified).length : null;
-  const pending = data?.models ? CAPABILITIES.length - configured! : null;
-
+  const models = data?.models?.value;
+  const rows = models ? CAPABILITIES.map((kind) => {
+    const profile = models.profiles.find((item) => item.capability === kind);
+    const status = modelStatus(kind, profile);
+    return { kind, profile, status, ...CAPABILITY_META[kind] };
+  }) : [];
+  const pending = rows.filter(({ status }) => status.rank < 2).sort((a, b) => a.status.rank - b.status.rank);
+  const activeTasks = pending.filter((r) => r.profile || !deferred.includes(r.kind));
+  const later = pending.filter((r) => !r.profile && deferred.includes(r.kind));
+  const optional = rows.filter(({ status }) => status.rank === 2);
+  const count = activeTasks.length;
+  const users = data?.users.value;
   const stats = [
-    { label: "注册用户", value: data?.users?.length, note: "官网已注册账号", icon: Users },
-    { label: "已配置模型", value: configured, note: "已保存配置的能力", icon: LayoutGrid },
-    { label: "工具已验证", value: verified, note: "已完成工具连通验证", icon: ShieldCheck },
-    { label: "待配置能力", value: pending, note: "尚未配置的能力", icon: Sparkles },
+    { label: "注册账号", value: users?.length, href: "users" },
+    { label: "正常账号", value: users?.filter((u) => u.status === "active").length, href: "users" },
+    { label: "已停用账号", value: users?.filter((u) => u.status === "disabled").length, href: "users" },
+    { label: "管理员", value: users?.filter((u) => u.role === "admin").length, href: "administrators" },
   ];
+  const failures = data ? [
+    ["账号", data.users.error], ["模型", data.models.error],
+  ].filter(([, message]) => message) : [];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       <PageHeader
+        title="运营工作台"
+        description={data ? `最近更新　${data.time.toLocaleTimeString("zh-CN")}` : "检查创作能力与账号数据"}
         actions={
-          <button className="inline-flex items-center gap-1.5 rounded-lg border border-ink-900/15 bg-white px-3.5 py-2 text-sm text-ink-700 transition hover:border-ink-900/30 hover:bg-paper" onClick={reload} type="button">
-            <Sparkles size={15} />
-            刷新
-          </button>
+          <>
+            <Link className={btn.outline} href="/admin/users"><Users size={15} />用户管理</Link>
+            <button className={btn.primary} disabled={loading} onClick={reload} type="button">
+              <RefreshCw className={loading ? "animate-spin" : ""} size={15} />刷新状态
+            </button>
+          </>
         }
-        title="概览仪表盘"
       />
-
-      {(error || data?.usersError || data?.modelsError) && (
-        <p className="rounded-xl bg-rose-50 px-4 py-3 text-sm text-rose-700" role="alert">
-          {error || data?.usersError || data?.modelsError}
-        </p>
+      {(error || failures.length > 0) && (
+        <div className="rounded-lg bg-g-err-bg px-4 py-3 text-sm text-g-err" role="alert">
+          {error || failures.map(([label, message]) => <p key={label}>{label}读取失败，{message}</p>)}
+        </div>
       )}
-
-      <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4">
-        {stats.map((stat) => (
-          <Panel key={stat.label} className="p-4 sm:p-5">
-            <p className="flex items-center justify-between gap-2 text-sm text-ink-500">
-              {stat.label}
-              <span className="grid h-8 w-8 place-items-center rounded-lg bg-sand-100 text-ink-500">
-                <stat.icon size={16} />
-              </span>
-            </p>
-            <p className="mt-2 font-serif text-[32px] leading-none tabular-nums text-ink-900">
-              {stat.value ?? (data ? <span className="text-ink-400">—</span> : <span className="inline-block h-8 w-12 animate-pulse rounded bg-sand-100 align-middle" />)}
-            </p>
-            <p className="mt-2 text-xs text-ink-400">{stat.note}</p>
+      {!data && loading ? <Panel><SkeletonRows count={5} /></Panel> : data && (
+        <div className="grid items-start gap-5 lg:grid-cols-[minmax(0,1fr)_minmax(310px,34%)]">
+          <Panel>
+            <div className="border-b border-g-divider bg-g-primary-soft px-5 py-5">
+              <h2 className="text-lg font-semibold text-g-primary-text" aria-live="polite">
+                {count > 0 ? `${count} 项配置待处理` : later.length ? "暂无其他待办" : models ? "基础配置已完成" : "部分配置状态未知"}
+              </h2>
+              <p className="mt-1 text-sm text-g-secondary">
+                模型密钥 {models ? `${rows.length - pending.length} / ${rows.length}` : "—"}　 工具验证 {models ? `${rows.filter((r) => supportsTools(r.kind) && r.status.tone === "ok").length} / 2` : "—"}
+              </p>
+            </div>
+            {models && !models.writable && (
+              <p className="bg-g-warn-bg px-5 py-3 text-sm text-g-warn">模型配置只读，请联系运维启用服务端加密密钥。</p>
+            )}
+            {count === 0 && !later.length && models && (
+              <p className="flex items-center gap-2 px-5 py-7 text-sm text-g-ok"><CheckCircle2 size={18} />五项模型密钥均已录入。</p>
+            )}
+            <ul className="divide-y divide-g-divider">
+              {activeTasks.map(({ kind, label, status, profile }) => (
+                <li key={kind} className="flex items-center gap-3 px-4 py-4 sm:px-5">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2"><b>{label}</b><Pill tone={status.tone}>{status.label}</Pill></div>
+                    <p className="mt-1 text-sm [overflow-wrap:anywhere] text-g-secondary">
+                      {profile ? `${profile.modelId} 尚未录入服务商密钥。` : models?.presets[kind] ? `默认模型为 ${models.presets[kind]}，请配置服务地址与密钥。` : "选择模型并录入密钥。"}
+                    </p>
+                  </div>
+                  <div className="flex flex-col-reverse items-center gap-1 sm:flex-row sm:gap-3">
+                    {!profile && (
+                      <button className={btn.ghost} type="button" aria-label={`暂缓配置${label}`} onClick={() => toggleDeferred(kind)}>
+                        暂缓
+                      </button>
+                    )}
+                    <Link className={btn.tonal} href={`/admin/models?capability=${kind}`}>
+                      {!models?.writable ? "查看" : profile ? "补录密钥" : "去配置"}
+                    </Link>
+                  </div>
+                </li>
+              ))}
+            </ul>
+            {later.length > 0 && (
+              <div className="border-t border-g-divider px-5 py-3">
+                <p className="text-xs text-g-secondary">本标签页暂缓处理（{later.length}）</p>
+                {later.map(({ kind, label }) => (
+                  <div key={kind} className="flex items-center justify-between gap-2 text-sm">
+                    <span>{label}</span>
+                    <button type="button" className={btn.ghost} onClick={() => toggleDeferred(kind)}>恢复待办</button>
+                  </div>
+                ))}
+              </div>
+            )}
+            {optional.length > 0 && models?.writable && (
+              <div className="border-t border-g-divider px-5 py-3">
+                <button className="flex w-full cursor-pointer items-center justify-between py-1.5 text-sm font-medium text-g-primary-text"
+                  aria-expanded={showOptional} onClick={() => setShowOptional(!showOptional)} type="button">
+                  可选工具验证（{optional.length}）<ChevronRight size={16} className={showOptional ? "rotate-90" : ""} />
+                </button>
+                {showOptional && optional.map(({ kind, label }) => (
+                  <Link key={kind} className="flex items-center justify-between py-2 text-sm" href={`/admin/models?capability=${kind}&action=tools`}>
+                    {label}<span className="text-g-primary-text">查看工具测试</span>
+                  </Link>
+                ))}
+              </div>
+            )}
           </Panel>
-        ))}
-      </div>
-
+          <Panel>
+            <PanelHead title="平台能力" extra={<Link className="text-sm text-g-primary-text hover:underline" href="/admin/models">管理模型</Link>} />
+            {rows.map(({ kind, label, icon: Icon, status }) => (
+              <Link key={kind} className="flex items-center gap-3 border-b border-g-divider px-5 py-3 text-sm hover:bg-g-bg" href={`/admin/models?capability=${kind}`}>
+                <Icon size={17} className="text-g-secondary" /><span className="flex-1">{label}</span><Pill tone={status.tone}>{status.label}</Pill>
+              </Link>
+            ))}
+          </Panel>
+        </div>
+      )}
       <Panel>
-        <PanelHead
-          extra={<span className="text-xs text-ink-400">{data?.models ? `配置${data.models.writable ? "可编辑" : "只读"}` : "—"}</span>}
-          title="模型能力状态"
-        />
-        {loading && !data ? (
-          <div className="flex items-center justify-center gap-2 px-6 py-16 text-sm text-ink-500">
-            <Spinner /> 正在加载…
-          </div>
-        ) : (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[640px] text-sm">
-              <thead>
-                <tr className="border-b border-ink-900/10 text-left text-xs text-ink-400">
-                  <th className="px-5 py-3 font-medium">能力</th>
-                  <th className="px-3 py-3 font-medium">默认预设</th>
-                  <th className="px-3 py-3 font-medium">当前模型</th>
-                  <th className="px-5 py-3 font-medium">状态</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data?.models ? (
-                  CAPABILITIES.map((kind) => {
-                    const profile = data.models!.profiles.find((item) => item.capability === kind);
-                    return (
-                      <tr className="border-b border-ink-900/[0.06] last:border-0 hover:bg-paper" key={kind}>
-                        <td className="px-5 py-3.5 text-ink-900">{LABELS[kind]}</td>
-                        <td className="px-3 py-3.5 text-ink-500">{data.models!.presets[kind] || "—"}</td>
-                        <td className="px-3 py-3.5 text-ink-500">{profile ? `${profile.modelId}（${profile.provider}）` : "—"}</td>
-                        <td className="px-5 py-3.5">
-                          {profile ? (
-                            <Pill tone="ok">{profile.toolsVerified ? "已就绪" : "已配置"}</Pill>
-                          ) : (
-                            <Pill tone="off">未配置</Pill>
-                          )}
-                        </td>
-                      </tr>
-                    );
-                  })
-                ) : (
-                  <EmptyRow colSpan={4}>暂无模型配置。</EmptyRow>
-                )}
-              </tbody>
-            </table>
-          </div>
-        )}
+        <PanelHead title="账号数据" extra={<Link className="text-sm text-g-primary-text hover:underline" href="/admin/billing#credits">积分调账</Link>} />
+        <div className="grid grid-cols-2 gap-px bg-g-divider sm:grid-cols-4">
+          {stats.map((s) => (
+            <Link key={s.label} className="bg-white p-4 hover:bg-g-bg sm:p-5" href={`/admin/${s.href}`}>
+              <div className="flex items-center justify-between text-sm text-g-secondary">{s.label}<ArrowUpRight size={15} /></div>
+              <p className="mt-2 text-2xl font-semibold tabular-nums">{s.value?.toLocaleString() ?? "—"}</p>
+            </Link>
+          ))}
+        </div>
       </Panel>
     </div>
   );
 }
-

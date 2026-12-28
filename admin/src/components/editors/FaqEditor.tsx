@@ -13,11 +13,10 @@ export function FaqEditor() {
       headers={{ primary: "问题与回答" }}
       max={LIMITS.faqs}
       noun="问题"
-      previewHref="/#faq"
       primary={(q) => (
         <>
-          <p className="truncate text-[15px] font-medium text-ink-900">{q.question}</p>
-          <p className="mt-1 line-clamp-1 text-xs text-ink-400">{q.answer}</p>
+          <p className="truncate text-[13px] font-medium text-g-text">{q.question}</p>
+          <p className="mt-0.5 line-clamp-1 text-xs text-g-secondary">{q.answer}</p>
         </>
       )}
       renderForm={(draft, update) => (

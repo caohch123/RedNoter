@@ -6,6 +6,7 @@ import { useSearchParams } from "next/navigation";
 import QRCode from "qrcode";
 import {
   Check,
+  ArrowLeft, Smartphone, Timer,
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
@@ -511,6 +512,19 @@ function PublishContent() {
     }
   };
 
+  if (activeItem) return (
+    <main className={`${shell.workspace} ${styles.transferPage}`} data-creation-theme="" data-publish-page="">
+      <HandoffDialog
+        key={`${activeItem.finalizationId}:${activeItem.publishedAt ?? "pending"}`}
+        activeItem={activeItem}
+        error={error}
+        saving={saving}
+        closeQr={closeQr}
+        togglePublished={togglePublished}
+      />
+    </main>
+  );
+
   return (
     <main className={`${shell.workspace} ${libraryStyles.page} ${styles.publishPage}`} data-creation-theme="" data-publish-page="" aria-label="发布管理">
       <EditorialPageHeader title="发布管理" actions={
@@ -838,16 +852,6 @@ function PublishContent() {
           );
         })()}
 
-        {activeItem && (
-          <HandoffDialog
-            key={`${activeItem.finalizationId}:${activeItem.publishedAt ?? "pending"}`}
-            activeItem={activeItem}
-            error={error}
-            saving={saving}
-            closeQr={closeQr}
-            togglePublished={togglePublished}
-          />
-        )}
       </div>
     </main>
   );
@@ -861,6 +865,8 @@ function HandoffDialog({ activeItem, error, saving, closeQr, togglePublished }: 
   closeQr: () => void;
   togglePublished: (item: PublishItem) => void;
 }) {
+  const [index, setIndex] = useState(0);
+  const [confirming, setConfirming] = useState(false);
   const mounted = useRef(false);
   const [qrState, setQrState] = useState<{ id: string; svg: string } | null>(null);
   const [handoffAvailability, setHandoffAvailability] = useState<MobileHandoffAvailability | null>(null);
@@ -921,6 +927,7 @@ function HandoffDialog({ activeItem, error, saving, closeQr, togglePublished }: 
 
   useEffect(() => {
     mounted.current = true;
+    window.scrollTo(0, 0);
     return () => { mounted.current = false; };
   }, []);
 
@@ -1008,153 +1015,115 @@ function HandoffDialog({ activeItem, error, saving, closeQr, togglePublished }: 
     }).then((svg) => {
       if (alive) setQrState({ id: handoffSession.id, svg });
     }).catch(() => {
-      if (alive) setQrState(null);
+      if (alive) setQrState({ id: handoffSession.id, svg: "" });
     });
     return () => { alive = false; };
   }, [handoffSession, qrTargetUrl]);
 
   const qrSvg = qrTargetUrl && handoffSession && qrState?.id === handoffSession.id ? qrState.svg : "";
 
+  const photos = activeItem.previewUrls;
+  const video = activeItem.noteKind === "video";
+  const selected = index < photos.length ? index : 0;
+  const delivered = handoffState === "claimed" || handoffState === "editor_opened";
+  const step = activePublishedAt ? 3 : confirming ? 2 : delivered ? 1 : 0;
+  const remaining = Math.max(0, Math.ceil((Date.parse(handoffSession?.expiresAt ?? "") - handoffNow) / 1000));
+  const clock = [Math.floor(remaining / 60), remaining % 60].map(n => String(n).padStart(2, "0")).join(":");
+  const canGenerate = handoffAvailability?.available && !activeIneligibleReason;
+  const busy = saving || handoffBusy || handoffLoading;
   return (
-    <div
-      className={styles.modalBackdrop}
-      role="presentation"
-      onClick={(event) => {
-        if (event.target === event.currentTarget) closeQr();
-      }}
-    >
-      <div
-        className={`${styles.modal} ${styles.qrModal}`}
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="publish-qr-title"
-      >
-        <div className={styles.modalHead}>
-          <div>
-            <h2 id="publish-qr-title">扫码发布到小红书</h2>
-            <p>
-              {handoffAvailability?.available
-                ? "冻结稿件快照后，用小红书 App 扫码接收"
-                : "需由运营后台完成小程序与公网 HTTPS 域名配置"}
-            </p>
-          </div>
-          <button type="button" className={styles.closeBtn} onClick={() => closeQr()} aria-label="关闭弹窗">
-            <X size={16} />
-          </button>
-        </div>
-
-        {(error || handoffError) && (
-          <p role="alert" className={styles.errorBanner}>{handoffError || error}</p>
-        )}
-
-        <div className={styles.qrOnlyBody}>
-          <div className={styles.handoffSteps} role="list" aria-label="手机发布步骤">
-            {["准备内容", "手机打开", "手机核对"].map((stepLabel, stepIndex) => {
-              const currentStep = handoffState === "editor_opened"
-                ? 2
-                : handoffState === "scanned" || handoffState === "claimed"
-                  ? 1
-                  : 0;
-              return (
-                <div
-                  key={stepLabel}
-                  role="listitem"
-                  className={styles.handoffStep}
-                  data-active={stepIndex === currentStep ? "true" : undefined}
-                  aria-current={stepIndex === currentStep ? "step" : undefined}
-                >
-                  <span>{stepLabel}</span>
-                </div>
-              );
-            })}
-          </div>
-
-          {handoffLoading ? (
-            <div className={styles.qrLoading}>
-              <Loader2 size={20} className={styles.spin} />
-            </div>
-          ) : activeItem.publishedAt ? (
-            <p className={styles.handoffHint}>
-              该定稿已标记为「已发布」，现有一次性二维码已自动作废。如需重新扫码，请先点击下方取消已发布状态。
-            </p>
-          ) : handoffAvailability && !handoffAvailability.available ? (
-            <div className={styles.handoffNotice} role="status">
-              <strong>暂未开启扫码出码</strong>
-              <p>{handoffAvailability.reason}</p>
-            </div>
-          ) : activeIneligibleReason ? (
-            <div className={styles.handoffNotice} role="status">
-              <strong>当前稿件暂不满足扫码发布条件</strong>
-              <p>{activeIneligibleReason}</p>
-            </div>
-          ) : (
-            <>
-              {handoffSession && handoffState && handoffState !== "created" && (
-                <span className={handoffActive ? styles.handoffTagActive : styles.handoffTag}>
-                  {HANDOFF_STATE_LABELS[handoffState]}
-                </span>
-              )}
-
-              {handoffState === "created" && qrTargetUrl ? (
+    <div role="dialog" aria-label="扫码发布到小红书">
+      <div className={styles.transferBar}>
+        <button type="button" aria-label="关闭弹窗" onClick={closeQr}><ArrowLeft size={19} />发布管理</button>
+        <ChevronRight size={15}/><strong>扫码发布</strong>
+      </div>
+      <div className={styles.transferLayout}>
+        <section className={styles.summary}>
+          {(video && activeItem.videoUrl || photos[selected]) && (
+            <div className={styles.largeMedia}>
+              {video && activeItem.videoUrl ? (
+                <video src={activeItem.videoUrl} poster={activeItem.coverUrl ?? undefined} controls playsInline />
+              ) : (
                 <>
-                  <div className={styles.qrFrame} aria-label="小红书发布二维码">
-                    {qrSvg ? (
-                      <div className={styles.qrSvgWrap} dangerouslySetInnerHTML={{ __html: qrSvg }} />
-                    ) : (
-                      <div className={styles.qrLoading}>
-                        <Loader2 size={20} className={styles.spin} />
-                      </div>
-                    )}
-                  </div>
-                  <p className={styles.handoffCountdown}>
-                    用小红书扫一扫 · {Math.max(0, Math.ceil((Date.parse(handoffSession!.expiresAt) - handoffNow) / 1000))} 秒后过期
-                  </p>
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={photos[selected]} alt={activeItem.title}/>
+                  <span><ImageIcon size={15}/>{selected + 1} / {photos.length}</span>
+                  {photos.length > 1 && <button aria-label="下一张" type="button" onClick={() => setIndex((selected + 1) % photos.length)}><ChevronRight size={18}/></button>}
                 </>
-              ) : handoffState === "created" ? (
-                <div className={styles.handoffNotice} role="status">
-                  <strong>二维码票据仅在首次生成时展示</strong>
-                  <p>当前存在进行中的一次性交接会话，点击下方「重新生成」即可自动作废旧票据并生成新的二维码。</p>
-                </div>
-              ) : null}
-
+              )}
+            </div>
+          )}
+          {!video && photos.length > 1 && <div className={styles.filmstrip}>
+            {photos.map((url, i) => (
+              <button key={url + i} aria-pressed={i === selected} aria-label={`第 ${i + 1} 张`} type="button" onClick={() => setIndex(i)}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={url} alt="" />
+              </button>
+            ))}
+          </div>}
+          <h2>{activeItem.title || activeItem.draftName || "未命名笔记"}</h2>
+          <p>{video ? "视频笔记" : `图文笔记 · ${photos.length} 张图片`} · {formatDateTime(activeItem.createdAt)} 定稿</p>
+        </section>
+        <section className={styles.receive}>
+          <ol className={styles.steps} aria-label="手机发布步骤">
+            {["扫码接收", "手机发布", "手动标记"].map((name, i) =>
+              <li key={name} aria-current={step === i ? "step" : undefined}><span>{i < step ? <Check size={14}/> : i + 1}</span>{name}</li>
+            )}
+          </ol>
+          {(error || handoffError) && <p className={styles.errorBanner} role="alert">{handoffError || error}</p>}
+          {activePublishedAt ? (
+            <>
+              <CheckCircle2 size={52}/><h2>已标记为发布完成</h2>
+              <p>本次二维码已失效。取消标记后可再次扫码。</p>
+              <button type="button" className={styles.ghostBtn} disabled={saving} onClick={() => void togglePublished(activeItem)}>取消已发布</button>
+            </>
+          ) : confirming ? (
+            <>
+              <h2>确认已在小红书发布？</h2>
+              <p>只更新摘星中的发布记录，本次二维码将失效。</p>
               <div className={styles.handoffActions}>
-                {handoffActive ? (
-                  <button
-                    type="button"
-                    className={styles.ghostBtn}
-                    disabled={handoffBusy}
-                    onClick={() => void generateHandoffQr(true)}
-                  >
-                    <RefreshCw size={13} className={handoffBusy ? styles.spin : undefined} aria-hidden="true" />
-                    {handoffBusy ? "重新生成中…" : "重新生成"}
-                  </button>
-                ) : handoffAvailability?.available ? (
-                  <button
-                    type="button"
-                    className={styles.publishBtn}
-                    disabled={handoffBusy}
-                    onClick={() => void generateHandoffQr()}
-                  >
-                    {handoffSession ? <RefreshCw size={14} className={handoffBusy ? styles.spin : undefined} aria-hidden="true" /> : <QrCode size={14} aria-hidden="true" />}
-                    {handoffBusy ? "生成中…" : handoffSession ? "重新生成" : "生成发布二维码"}
-                  </button>
-                ) : null}
+                <button type="button" className={styles.ghostBtn} disabled={saving} onClick={() => setConfirming(false)}>还没发布</button>
+                <button type="button" className={styles.publishBtn} disabled={saving} onClick={() => void togglePublished(activeItem)}>确认标记为已发布</button>
               </div>
             </>
+          ) : (
+            <>
+              {handoffLoading || handoffBusy ? <Loader2 aria-label="加载中" size={30} className={styles.spin}/> :
+                !canGenerate ? <div className={styles.handoffNotice} role="status">
+                  <strong>暂时无法扫码发布</strong>
+                  <p>{activeIneligibleReason || handoffAvailability?.reason || "请稍后重试。"}</p>
+                </div> : delivered || handoffState === "scanned" ? (
+                  <>
+                    <Smartphone size={50}/><h2>{HANDOFF_STATE_LABELS[handoffState!]}</h2>
+                    <p>{delivered ? "请在手机上核对内容并发布，成功后再回来标记。" : "请在手机上接收稿件。"}</p>
+                    {delivered && <button className={styles.publishBtn} type="button" onClick={() => setConfirming(true)}>我已在小红书发布</button>}
+                  </>
+                ) : qrTargetUrl ? (
+                  <>
+                    <h2>用小红书扫一扫</h2><p>打开手机上的小红书，扫码接收这篇笔记。</p>
+                    <div className={styles.qrFrame} aria-label="小红书发布二维码">
+                      {qrSvg ? <div className={styles.qrSvgWrap} dangerouslySetInnerHTML={{ __html: qrSvg }}/> : qrState?.id === handoffSession?.id ? <p role="alert">二维码绘制失败，请重新生成。</p> : <Loader2 className={styles.spin}/>}
+                    </div>
+                  </>
+                ) : (
+                  <>
+                    <h2>{handoffState === "created" ? "请重新生成二维码" : handoffState ? HANDOFF_STATE_LABELS[handoffState] : "生成发布二维码"}</h2>
+                    {handoffActive && <p>二维码仅在首次生成时展示，重新生成后旧码失效。</p>}
+                  </>
+                )}
+              {canGenerate && !busy && <div className={styles.renew}>
+                {qrTargetUrl && <><Timer size={16}/>剩余 <b>{clock}</b></>}
+                <button type="button" onClick={() => void generateHandoffQr(handoffActive)}>
+                  <RefreshCw size={15}/>{handoffSession ? "重新生成" : "生成发布二维码"}
+                </button>
+              </div>}
+              {!delivered && <div className={styles.manual}>
+                {qrTargetUrl && <p>扫码后，请在手机上核对内容并发布。</p>}
+                已在手机上发布？<button type="button" disabled={busy} onClick={() => setConfirming(true)}>手动标记 <ChevronRight size={14}/></button>
+              </div>}
+            </>
           )}
-        </div>
-
-        <div className={styles.modalFoot}>
-          <button
-            type="button"
-            className={activeItem.publishedAt ? styles.ghostBtn : styles.publishBtn}
-            disabled={saving}
-            onClick={() => void togglePublished(activeItem)}
-          >
-            <CheckCircle2 size={14} aria-hidden="true" />
-            {activeItem.publishedAt ? "取消已发布" : "标记为已发布"}
-          </button>
-        </div>
+        </section>
       </div>
     </div>
   );

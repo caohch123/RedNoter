@@ -91,7 +91,7 @@ export type ExtensionCapturePost = {
   urls: string[];
 };
 
-export type ExtensionCaptureResult = { item: TopicItem; created: boolean; imagesFailed: number };
+export type ExtensionCaptureResult = { item: TopicItem; created: boolean; imagesFailed: number; failedIndices: number[] };
 
 const base = "/v1/creation/topics";
 
@@ -134,7 +134,10 @@ export const topicsApi = {
     return request<{ items: TopicItem[]; nextCursor: string | null; total: number }>(`${base}/items${qs ? `?${qs}` : ""}`);
   },
 
-  captureExtension: (input: { posts: ExtensionCapturePost[]; expectedOwnerId?: string; categoryId?: string | null; watchId?: string | null }) =>
+  captureExtension: (input:
+    | { posts: ExtensionCapturePost[]; expectedOwnerId?: string; categoryId?: string | null; watchId?: string | null; retryItemId?: never }
+    | { posts: [ExtensionCapturePost]; expectedOwnerId: string; retryItemId: string }
+  ) =>
     request<{ results: ExtensionCaptureResult[] }>(`${base}/items/extension-capture`, { method: "POST", body: input }),
 
   getItem: (id: string) => request<{ item: TopicItem }>(`${base}/items/${encodeURIComponent(id)}`),

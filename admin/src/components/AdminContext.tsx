@@ -2,7 +2,7 @@
 
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { CircleCheck, CircleExclamationPoint } from "lucide-react";
+import { X } from "lucide-react";
 import { adminApi, ApiError } from "@/lib/api";
 import type { SiteContent, SiteSection } from "@site/types";
 import { Spinner } from "./ui";
@@ -10,14 +10,11 @@ import { Spinner } from "./ui";
 type Toast = { id: number; tone: "success" | "error"; text: string };
 
 type AdminState = {
+  hasDraftRef: { current: boolean };
   username: string;
-  /** 官网地址，用来打开「在官网查看」 */
-  siteUrl: string;
-  /** 官网当前的内容；还在加载时为 null */
   content: SiteContent | null;
   contentError: string;
   reloadContent: () => void;
-  /** 保存一个板块，成功后提示；返回是否成功 */
   saveSection: <S extends SiteSection>(section: S, value: SiteContent[S], message?: string) => Promise<boolean>;
   notify: (text: string, tone?: Toast["tone"]) => void;
   logout: () => Promise<void>;
@@ -35,23 +32,40 @@ const errorText = (error: unknown) => (error instanceof ApiError ? error.message
 
 const toLogin = () => `/login?next=${encodeURIComponent(window.location.pathname + window.location.search)}`;
 
-/**
- * 后台的登录态和共享数据：
- * - 进入后台时请求一次 /admin/me，没登录或会话失效就跳到登录页；
- * - 官网内容只加载一次，各页面保存后在这里更新，页面之间切换不用重新请求。
- */
-export function AdminProvider({ siteUrl, children }: { siteUrl: string; children: ReactNode }) {
+export function useDraftGuard(dirty: boolean) {
+  const { hasDraftRef } = useAdmin();
+  useEffect(() => {
+    if (!dirty) return;
+    hasDraftRef.current = true;
+    function warn(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      hasDraftRef.current = false;
+      window.removeEventListener("beforeunload", warn);
+    };
+  }, [dirty, hasDraftRef]);
+}
+
+export function AdminProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const [username, setUsername] = useState<string | null>(null);
   const [content, setContent] = useState<SiteContent | null>(null);
   const [contentError, setContentError] = useState("");
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const hasDraftRef = useRef(false);
   const toastId = useRef(0);
+
+  const dismissToast = useCallback((id: number) => {
+    setToasts((list) => list.filter((t) => t.id !== id));
+  }, []);
 
   const notify = useCallback((text: string, tone: Toast["tone"] = "success") => {
     const id = ++toastId.current;
     setToasts((list) => [...list.slice(-2), { id, tone, text }]);
-    window.setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), tone === "error" ? 5200 : 3200);
+    window.setTimeout(() => setToasts((list) => list.filter((t) => t.id !== id)), tone === "error" ? 5600 : 3400);
   }, []);
 
   const loadContent = useCallback(() => {
@@ -84,6 +98,7 @@ export function AdminProvider({ siteUrl, children }: { siteUrl: string; children
   }, [router, loadContent]);
 
   const logout = useCallback(async () => {
+    if (hasDraftRef.current && !window.confirm("退出后将放弃未保存的修改，确定退出？")) return;
     await adminApi.logout().catch(() => undefined);
     router.replace("/login");
   }, [router]);
@@ -93,7 +108,6 @@ export function AdminProvider({ siteUrl, children }: { siteUrl: string; children
       try {
         const saved = await adminApi.saveSection(section, value);
         setContent((current) => (current ? { ...current, [section]: saved.value } : current));
-        // 官网暂时连不上时内容照样保存了，只是要等官网的缓存过期（最多一分钟）
         notify(saved.siteRefreshed ? message : "已保存。官网暂时连不上，恢复后一分钟内会自动更新");
         return true;
       } catch (error) {
@@ -111,13 +125,15 @@ export function AdminProvider({ siteUrl, children }: { siteUrl: string; children
 
   if (!username) {
     return (
-      <div className="grid min-h-screen place-items-center bg-paper text-ink-500">
+      <div className="grid min-h-screen place-items-center bg-g-bg px-4 text-g-secondary">
         {contentError ? (
-          <p className="px-6 text-center text-sm">{contentError}</p>
+          <p className="text-center text-[13px] text-g-err" role="alert">
+            {contentError}
+          </p>
         ) : (
-          <span className="flex items-center gap-2 text-sm">
+          <span className="flex items-center gap-2 text-[13px]">
             <Spinner />
-            正在进入后台…
+            正在加载…
           </span>
         )}
       </div>
@@ -126,21 +142,31 @@ export function AdminProvider({ siteUrl, children }: { siteUrl: string; children
 
   return (
     <AdminContext
-      value={{ username, siteUrl, content, contentError, reloadContent: loadContent, saveSection, notify, logout }}
+      value={{ hasDraftRef, username, content, contentError, reloadContent: loadContent, saveSection, notify, logout }}
     >
       {children}
-      <div aria-live="polite" className="pointer-events-none fixed inset-x-0 bottom-5 z-[60] flex flex-col items-center gap-2 px-4">
+      <div
+        aria-live="polite"
+        className="pointer-events-none fixed bottom-5 left-5 z-[60] flex max-w-[calc(100vw-2.5rem)] flex-col items-start gap-2"
+      >
         {toasts.map((t) => (
-          <p
+          <div
             key={t.id}
-            className={`pointer-events-auto flex animate-fade-in items-center gap-2 rounded-xl px-4 py-2.5 text-sm shadow-float ${
-              t.tone === "error" ? "bg-rose-600 text-white" : "bg-ink-900 text-paper"
+            className={`pointer-events-auto flex animate-fade-in items-center gap-3 rounded-[4px] py-2.5 pl-4 pr-2.5 text-[13px] text-white shadow-g-snackbar ${
+              t.tone === "error" ? "bg-g-err" : "bg-g-snackbar"
             }`}
             role={t.tone === "error" ? "alert" : "status"}
           >
-            {t.tone === "error" ? <CircleExclamationPoint size={16} /> : <CircleCheck size={16} />}
-            {t.text}
-          </p>
+            <span className="leading-5">{t.text}</span>
+            <button
+              aria-label="关闭通知"
+              className="grid h-7 w-7 shrink-0 place-items-center rounded-[4px] text-white/75 transition hover:bg-white/10 hover:text-white cursor-pointer"
+              onClick={() => dismissToast(t.id)}
+              type="button"
+            >
+              <X size={14} />
+            </button>
+          </div>
         ))}
       </div>
     </AdminContext>
